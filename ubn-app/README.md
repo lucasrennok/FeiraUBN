@@ -1,0 +1,166 @@
+# App Feira UBN — módulo de melhorias
+
+Sistema **separado** do `fair-monitor` (que continua intacto) com as funcionalidades novas da feira:
+
+| # | Funcionalidade | Onde |
+|---|---|---|
+| 1 | Acesso ao evento por **QR Code** (com hash, sem dados visíveis) | Participante mostra → staff lê na portaria |
+| 2 | Cadastro de participante; empresa **solicita** e um funcionário **aprova ou recusa** | App + API |
+| 3 | Vitrine de empresas aprovadas com descrição | Participante |
+| 4 | **Lista de interesse**: empresa lê o QR no estande e recebe o contato | Empresa |
+| 5 | **LinkedIn** opcional no perfil do participante | Participante |
+| 6 | **Dashboard**: empresas, participantes, faltas, movimento por dia e por hora | Staff |
+
+```
+ ┌──────────── app Flutter (mobile/) ────────────┐
+ │ participante · empresa · staff (um app só,    │
+ │ a tela muda pelo papel da conta)              │
+ └───────────────┬───────────────────────────────┘
+                 │ HTTPS + Bearer token  (/api/v1)
+ ┌───────────────▼───────────────────────────────┐
+ │ ubn-app-api (api/) — Node 20+, Express,       │
+ │ Sequelize (ORM)                               │──► SQLite (dev/testes)
+ │                                               │──► PostgreSQL (produção)
+ └───────┬───────────────────────┬───────────────┘
+         │ lê (somente leitura)  │ POST /api/stands/:token/visits
+ ┌───────▼──────────┐   ┌────────▼──────────────┐
+ │ BigQuery (gold   │   │ fair-monitor (atual): │
+ │ Sympla) ou banco │   │ relatório, prêmios,   │
+ │ do fair-monitor  │   │ sorteio, panorama     │
+ └──────────────────┘   └───────────────────────┘
+```
+
+## Qual banco usar
+
+| Ambiente | Banco | Por quê |
+|---|---|---|
+| Desenvolvimento e testes | **SQLite** (`DATABASE_URL=sqlite:./dev.sqlite`) | Zero instalação, um arquivo, banco em memória nos testes. |
+| Produção | **PostgreSQL** (recomendado: **Cloud SQL**, já que a UBN usa Google Cloud) | Na feira, dezenas de celulares (portarias e estandes) gravam ao mesmo tempo. O SQLite aceita um escritor por vez e fica preso a um arquivo numa VM. O Postgres tem concorrência real, backup gerenciado e réplicas. |
+| Não usar como banco do app | BigQuery | É um data warehouse: latência alta por consulta, cota de DML e sem chave única. Continua servindo como **fonte** dos inscritos e para análises depois do evento. |
+
+O ORM é o **Sequelize**: o mesmo código e as mesmas migrações rodam nos dois bancos. Trocar de banco é só trocar a `DATABASE_URL`. A suíte de testes foi executada em SQLite e em PostgreSQL 16 (18 testes passando em cada um).
+
+## Rodar em localhost (Windows, PowerShell)
+
+Pré-requisitos: Node.js 20.12+ e Flutter 3.22+ (com Android Studio ou um celular Android).
+
+```powershell
+# 1) API
+cd api
+npm install
+copy .env.example .env
+npm run seed:dev        # cria dev.sqlite com dados fictícios e logins de teste
+npm run dev             # http://localhost:3001/api/v1
+```
+
+Logins criados pelo seed (senha `senha12345`):
+
+| E-mail | Papel |
+|---|---|
+| `staff@ubn.dev` | funcionário (portaria, aprovação, painel) |
+| `empresa@ubn.dev` | empresa aprovada |
+| `pendente@ubn.dev` | empresa aguardando aprovação |
+| `ana@ubn.dev` | participante |
+
+```powershell
+# 2) App
+cd ..\mobile
+.\setup_platforms.ps1   # gera android/ e ios/ e adiciona as permissões de câmera e rede
+flutter run --dart-define=API_URL=http://10.0.2.2:3001/api/v1
+```
+
+- **Emulador Android:** `10.0.2.2` é o localhost do seu PC.
+- **Celular físico:** use o IP do PC na rede Wi-Fi, por exemplo `http://192.168.0.15:3001/api/v1`. Libere a porta 3001 no firewall do Windows.
+- **No emulador sem câmera:** use o botão **"Digitar código"** no leitor e cole o conteúdo do QR (`UBN1.…`). Para obter um QR válido, faça login como `ana@ubn.dev` e chame `GET /me/qr`, ou copie o código da tela do participante.
+
+### Ambiente igual ao de produção (PostgreSQL)
+
+```powershell
+docker compose up --build     # na raiz: Postgres 16 + API na porta 3001
+```
+
+## Segurança do QR Code
+
+O QR contém só `UBN1.` seguido de 43 caracteres, por exemplo `UBN1.H5m5bWsdQsbdTXQGJZpsIEdWn8ITw-HXdjaTOF38fpw`.
+
+- **Nada legível.** O conteúdo é `HMAC-SHA256(QR_SECRET, "qr|<id interno>|<nonce aleatório de 128 bits>")`. Quem escanear com a câmera do celular vê só esse texto: nenhum nome, e-mail, CPF ou número de inscrição.
+- **Não dá para forjar.** Sem o `QR_SECRET`, que existe só no servidor, é impossível montar o QR de outra pessoa ou "chutar" um válido.
+- **O banco não guarda o QR.** Ele guarda o nonce e `HMAC(QR_SECRET, conteúdo)`. Quem vazar o banco continua sem conseguir gerar QRs.
+- **Revogável.** Em "Gerar novo QR Code", o anterior para de funcionar na hora (celular perdido, print compartilhado).
+- **Só quem deve consegue ler.** Só funcionários (portaria) e empresas **aprovadas** (estandes) resolvem um QR na API. Qualquer falha responde o mesmo `404 qr_invalid`, para não revelar se o código existiu.
+- **Print repassado não multiplica entradas.** A entrada é única por pessoa por dia, e o staff vê nome e curso para conferir.
+
+Outros cuidados:
+- Senhas com scrypt.
+- Sessão por token opaco, guardado só como SHA-256.
+- Login que não revela se o e-mail existe.
+- Rate limit em login e cadastro.
+- O CPF não é armazenado (só um HMAC, para vincular a inscrição do Sympla).
+- CNPJ validado pelos dígitos verificadores.
+- LinkedIn aceito só com domínio `linkedin.com`.
+- Exportação CSV protegida contra injeção de fórmulas.
+- Token no app guardado no Keystore/Keychain.
+
+## Integração com o sistema atual
+
+Nada no `fair-monitor` precisa ser alterado.
+
+| Integração | Configuração | O que faz |
+|---|---|---|
+| Inscritos do **BigQuery** | `ROSTER_SOURCE=bigquery` + credencial | Lê a mesma tabela gold do Sympla. É **upsert** pelo número da inscrição: o que a pessoa editou no app (LinkedIn, consentimento) nunca é apagado. |
+| Inscritos do **banco do fair-monitor** | `ROSTER_SOURCE=fair-monitor-sqlite` + `FAIR_MONITOR_DB_PATH` | Mesma coisa, lendo o SQLite dele em modo somente leitura. Útil para testes sem acesso ao BigQuery. |
+| **Estandes** do fair-monitor | `POST /staff/integrations/fair-monitor/import-stands` | As 25 empresas viram empresas aprovadas, com o token do estande. |
+| **Visitas** no fair-monitor | `FAIR_MONITOR_URL` | Cada leitura de QR de uma empresa vira visita no fair-monitor, então relatório, CSV, prêmios, sorteio e panorama continuam funcionando lá. Se falhar, a leitura não se perde: dá para reenviar com `POST /staff/integrations/fair-monitor/retry`. |
+
+**Vínculo da inscrição.** Quem já se inscreveu pelo Sympla e cria a conta no app com o mesmo e-mail precisa informar o CPF. Ele é comparado ao HMAC importado. Se conferir, a conta herda o número da inscrição e o histórico.
+
+**Teste ponta a ponta feito com o fair-monitor real:**
+1. A API importou os 25 estandes e os inscritos.
+2. Um participante vinculou a conta pelo CPF.
+3. A DHL leu o QR e recebeu nome, e-mail e LinkedIn.
+4. A visita apareceu no relatório da DHL no fair-monitor.
+
+## API (`/api/v1`)
+
+| Método e rota | Quem | Função |
+|---|---|---|
+| `POST /auth/login` | todos | `{email, password}` → `{token, account}` |
+| `POST /auth/register/participant` | público | cadastro (`cpf` só quando pedido, para vincular ao Sympla) |
+| `POST /auth/register/company` | público | solicitação de empresa (fica `pending`) |
+| `POST /auth/logout` · `GET /me` · `POST /me/password` | logado | sessão e conta |
+| `GET /me/qr` · `POST /me/qr/rotate` | participante | QR de entrada / gerar novo |
+| `PATCH /me/profile` | participante | LinkedIn, telefone, curso, consentimento |
+| `GET /me/activity` | participante | entradas e estandes que leram o QR |
+| `GET /companies` · `GET /companies/:id` | público | vitrine (só aprovadas) |
+| `POST /company/scans` | empresa aprovada | lê o QR e adiciona à lista de interesse |
+| `GET /company/interests` · `.csv` · `PATCH`/`DELETE /company/interests/:id` | empresa | lista de interesse, exportação, notas |
+| `GET`/`PATCH /company/profile` | empresa | descrição, site, telefone |
+| `GET /staff/companies?status=` | staff | solicitações e empresas |
+| `POST /staff/companies/:id/approve` · `/reject` | staff | aprovar ou recusar (recusa exige motivo) |
+| `POST /staff/companies` · `PATCH /staff/companies/:id` · `POST /staff/companies/:id/accounts` | staff | criar, editar (inclusive o token do fair-monitor) e dar login a empresas |
+| `POST /staff/checkins` | staff | QR na portaria (uma entrada por pessoa por dia) |
+| `GET`/`PUT /staff/event-days` | staff | dias da feira |
+| `GET /staff/dashboard` · `/dashboard/hourly?day=` · `/absent?day=` | staff | painel, movimento por hora, quem faltou |
+| `GET /staff/participants?q=` | staff | busca (pessoa sem celular na portaria) |
+| `POST /staff/accounts` | staff | novo funcionário |
+| `POST /staff/integrations/...` | staff | importações e reenvio ao fair-monitor |
+
+As leituras (`/staff/checkins` e `/company/scans`) são **idempotentes** pelo `clientKey` gerado no celular. O app guarda leituras feitas sem internet e reenvia depois, sem duplicar.
+
+## Produção (resumo)
+
+> Passo a passo completo de GitHub + AWS (EC2 + RDS + deploy automático): **[DEPLOY.md](DEPLOY.md)**.
+
+
+1. Crie um PostgreSQL (Cloud SQL) e defina `DATABASE_URL`, `DATABASE_SSL=1`, `NODE_ENV=production` e `QR_SECRET` (gere com `openssl rand -hex 32`).
+2. Rode `npm run db:migrate` e `npm run create-staff -- email@ubn.org "Nome"`. Ou suba pelo `Dockerfile`, que já migra no início.
+3. Coloque a API atrás de HTTPS (Cloud Run, ou nginx/Caddy com `TRUST_PROXY=1`).
+4. Gere o app com `flutter build apk --dart-define=API_URL=https://SEU-DOMINIO/api/v1` e **remova** `usesCleartextTraffic` do AndroidManifest.
+
+## Limitações conhecidas e próximos passos
+
+- **O app Flutter não foi compilado no ambiente em que foi escrito**, porque não havia acesso ao SDK nem ao pub.dev. Ele foi revisado com cuidado e usa só APIs estáveis dos pacotes. Rode `flutter analyze` e `flutter test` na primeira execução. A API, ao contrário, foi testada de verdade (SQLite, PostgreSQL e fair-monitor real).
+- **Sem confirmação de e-mail nem "esqueci a senha".** Recomendado antes da produção. Um staff pode criar a conta de novo, se preciso.
+- **Imagem Docker não foi construída** neste ambiente (sem acesso ao registry). O Dockerfile é padrão Node 22.
+- **Vulnerabilidades do `npm audit`** (`tar`, `@tootallnate/once`): vêm da cadeia de *build* do `sqlite3` e só rodam na instalação. Em produção com Postgres, dá para remover o `sqlite3` das dependências.
+- **Migrações:** a `001` cria o schema a partir dos models. Depois do primeiro deploy, cada mudança vira um arquivo novo em `api/src/db/migrations/` (há um exemplo em `002-example.js.txt`).

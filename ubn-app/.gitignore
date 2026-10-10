@@ -1,0 +1,36 @@
+# Segredos — nunca no Git
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+bq*.json
+
+# API
+api/node_modules/
+api/*.sqlite
+api/*.sqlite-*
+
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/ios/Pods/
+mobile/*.iml
+mobile/.idea/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+params.json
+
+# Pastas de plataforma do Flutter: geradas por mobile/setup_platforms.(ps1|sh)
+# (localmente e no CI). Se um dia precisar customizá-las, remova estas linhas
+# e faça commit de android/ e ios/ — mas sem usesCleartextTraffic no release.
+mobile/android/
+mobile/ios/

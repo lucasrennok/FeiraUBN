@@ -1,0 +1,29 @@
+# Ambiente "igual à produção" na sua máquina: PostgreSQL + API.
+#   docker compose up --build
+# API em http://localhost:3001/api/v1 — login inicial: org@ubn.dev / trocar-esta-senha
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ubn
+      POSTGRES_PASSWORD: ubn
+      POSTGRES_DB: ubn_app
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ubn"]
+      interval: 3s
+      retries: 20
+  api:
+    build: ./api
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://ubn:ubn@db:5432/ubn_app
+      QR_SECRET: troque-por-openssl-rand-hex-32-0000000000000000
+      BOOTSTRAP_STAFF_EMAIL: org@ubn.dev
+      BOOTSTRAP_STAFF_PASSWORD: trocar-esta-senha
+      PORT: 3001
+    ports: ["3001:3001"]
+volumes:
+  pgdata:

@@ -1,0 +1,79 @@
+# Roda em todo push e pull request:
+#  - API: testes em SQLite e em PostgreSQL 16
+#  - App: flutter analyze + flutter test + build do APK (artefato para baixar)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API (SQLite + PostgreSQL)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ubn
+          POSTGRES_PASSWORD: ubn
+          POSTGRES_DB: ubn_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ubn"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - name: Testes (SQLite)
+        run: npm test
+      - name: Testes (PostgreSQL)
+        run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://ubn:ubn@localhost:5432/ubn_test
+
+  mobile:
+    name: App Flutter
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Gerar android/ e ios/ (sem liberar http)
+        run: bash setup_platforms.sh
+        env:
+          ALLOW_CLEARTEXT: "0"
+      - run: flutter analyze
+      - run: flutter test
+      - name: Build do APK
+        # API_URL vem de Settings → Secrets and variables → Actions → Variables.
+        run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://api.exemplo.org/api/v1' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubn-app-apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14

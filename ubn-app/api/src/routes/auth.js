@@ -1,0 +1,162 @@
+// Login, cadastro de participante, solicitação de cadastro de empresa, logout.
+const express = require('express');
+const { asyncHandler, parse, HttpError } = require('../middleware/http');
+const { requireAuth } = require('../middleware/auth');
+const { hashPassword, verifyPassword, DUMMY_HASH, cpfHash, safeEqualHex } = require('../security/crypto');
+const { z, email, password, optText, cnpj, website } = require('./validators');
+const { accountView } = require('./serializers');
+
+const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
+
+const participantSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  email,
+  password,
+  phone: optText(40),
+  university: optText(200),
+  course: optText(200),
+  // Só necessário quando o e-mail já está na lista de inscritos do Sympla:
+  // prova que a inscrição é mesmo da pessoa.
+  cpf: optText(20),
+});
+
+const companySchema = z.object({
+  companyName: z.string().trim().min(2).max(200),
+  cnpj,
+  contactName: z.string().trim().min(2).max(200),
+  email,
+  password,
+  contactPhone: optText(40),
+  website,
+  description: optText(2000),
+});
+
+function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) {
+  const router = express.Router();
+  const { Account, Participant, Company } = models;
+
+  const loadAccount = (id) => Account.findByPk(id, { include: [Participant, Company] });
+
+  router.post(
+    '/login',
+    limiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(loginSchema, req.body);
+      const account = await Account.findOne({ where: { email: body.email } });
+      // Mesmo custo com ou sem conta, e mesma resposta: não revela e-mails.
+      const ok = verifyPassword(body.password, account ? account.passwordHash : DUMMY_HASH);
+      if (!account || !ok) throw new HttpError(401, 'invalid_credentials', 'E-mail ou senha incorretos');
+      if (account.status === 'disabled') throw new HttpError(403, 'account_disabled', 'Conta desativada');
+      const session = await sessions.create(account);
+      res.json({ token: session.token, expiresAt: session.expiresAt, account: accountView(await loadAccount(account.id)) });
+    })
+  );
+
+  router.post(
+    '/register/participant',
+    limiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(participantSchema, req.body);
+      if (await Account.findOne({ where: { email: body.email } })) {
+        throw new HttpError(409, 'email_in_use', 'Já existe uma conta com este e-mail');
+      }
+
+      const account = await sequelize.transaction(async (transaction) => {
+        // Inscrito do Sympla com o mesmo e-mail e ainda sem conta: vincula, desde
+        // que o CPF confira. Assim a pessoa mantém o número do crachá e tudo que
+        // já foi registrado no fair-monitor.
+        let participant = null;
+        const rosterMatch = await Participant.findOne({
+          where: { email: body.email, source: 'roster' },
+          include: [{ model: Account, required: false }],
+          transaction,
+        });
+        if (rosterMatch && !rosterMatch.Account && rosterMatch.cpfHash) {
+          if (!body.cpf) {
+            throw new HttpError(409, 'roster_claim_requires_cpf', 'Encontramos sua inscrição. Informe seu CPF para confirmar que é você.');
+          }
+          if (!safeEqualHex(rosterMatch.cpfHash, cpfHash(config.piiSecret, body.cpf))) {
+            throw new HttpError(403, 'roster_claim_mismatch', 'O CPF não confere com a inscrição deste e-mail');
+          }
+          participant = rosterMatch;
+          await participant.update(
+            { phone: participant.phone || body.phone, university: participant.university || body.university, course: participant.course || body.course },
+            { transaction }
+          );
+        } else {
+          participant = await Participant.create(
+            {
+              name: body.name,
+              email: body.email,
+              phone: body.phone,
+              university: body.university,
+              course: body.course,
+              cpfHash: body.cpf ? cpfHash(config.piiSecret, body.cpf) : null,
+              source: 'app',
+            },
+            { transaction }
+          );
+        }
+        const created = await Account.create(
+          { role: 'participant', email: body.email, name: participant.name, passwordHash: hashPassword(body.password), participantId: participant.id },
+          { transaction }
+        );
+        await qr.issue(participant.id, { transaction });
+        return created;
+      });
+
+      const session = await sessions.create(account);
+      res.status(201).json({ token: session.token, expiresAt: session.expiresAt, account: accountView(await loadAccount(account.id)) });
+    })
+  );
+
+  // A empresa NÃO entra no evento sozinha: isto cria uma solicitação
+  // (status "pending") que um funcionário precisa aprovar.
+  router.post(
+    '/register/company',
+    limiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(companySchema, req.body);
+      if (await Account.findOne({ where: { email: body.email } })) {
+        throw new HttpError(409, 'email_in_use', 'Já existe uma conta com este e-mail');
+      }
+      const pendingSameCnpj = await Company.findOne({ where: { cnpj: body.cnpj, status: 'pending' } });
+      if (pendingSameCnpj) throw new HttpError(409, 'request_already_pending', 'Já existe uma solicitação pendente para este CNPJ');
+
+      const account = await sequelize.transaction(async (transaction) => {
+        const company = await Company.create(
+          {
+            name: body.companyName,
+            cnpj: body.cnpj,
+            contactName: body.contactName,
+            contactEmail: body.email,
+            contactPhone: body.contactPhone,
+            website: body.website,
+            description: body.description,
+            status: 'pending',
+          },
+          { transaction }
+        );
+        return Account.create(
+          { role: 'company', email: body.email, name: body.contactName, passwordHash: hashPassword(body.password), companyId: company.id },
+          { transaction }
+        );
+      });
+      const session = await sessions.create(account);
+      res.status(201).json({ token: session.token, expiresAt: session.expiresAt, account: accountView(await loadAccount(account.id)) });
+    })
+  );
+
+  router.post(
+    '/logout',
+    requireAuth(sessions),
+    asyncHandler(async (req, res) => {
+      await sessions.revoke(req.sessionToken);
+      res.status(204).end();
+    })
+  );
+
+  return router;
+}
+
+module.exports = { createAuthRouter };
