@@ -1,0 +1,10 @@
+# HTTPS automático para o domínio em $DOMAIN (ex.: api.feiraubn.org ou
+# 54-232-10-20.sslip.io). O Caddy obtém e renova o certificado sozinho.
+{$DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy api:3001
+}

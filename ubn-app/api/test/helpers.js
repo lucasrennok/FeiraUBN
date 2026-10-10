@@ -1,0 +1,67 @@
+// Cria um app isolado para cada arquivo de teste.
+// TEST_DATABASE_URL=postgres://... roda a mesma suíte em PostgreSQL.
+const crypto = require('node:crypto');
+const request = require('supertest');
+const { Client } = require('pg');
+const { createApp } = require('../src/app');
+
+const DB_URL = process.env.TEST_DATABASE_URL || 'sqlite::memory:';
+
+async function resetPostgres(url) {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  await client.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+  await client.end();
+}
+
+function fakeFairMonitor() {
+  const calls = [];
+  return {
+    calls,
+    enabled: true,
+    logoUrl: (p) => p,
+    async forwardVisit({ company, participant, interest }) {
+      calls.push({ token: company.fairMonitorToken, badgeId: participant.badgeId, clientKey: interest.clientKey });
+      if (!company.fairMonitorToken || !participant.badgeId) return { status: 'skipped' };
+      return { status: 'sent' };
+    },
+  };
+}
+
+async function makeApp(overrides = {}, deps = {}) {
+  if (DB_URL.startsWith('postgres')) await resetPostgres(DB_URL);
+  const fairMonitor = deps.fairMonitor || fakeFairMonitor();
+  const app = await createApp(
+    {
+      databaseUrl: DB_URL,
+      dbAutoMigrate: true,
+      disableRateLimit: true,
+      qrSecret: 'test-qr-secret-0123456789abcdef0123456789',
+      piiSecret: 'test-pii-secret-0123456789abcdef012345678',
+      bootstrapStaff: { email: 'staff@test.dev', password: 'staffpass123', name: 'Staff' },
+      ...overrides,
+    },
+    { fairMonitor }
+  );
+  const agent = request(app);
+  const api = (method, path, token) => {
+    const r = agent[method](`/api/v1${path}`);
+    return token ? r.set('Authorization', `Bearer ${token}`) : r;
+  };
+  async function login(email, password) {
+    const res = await api('post', '/auth/login').send({ email, password });
+    if (res.status !== 200) throw new Error(`login ${email}: ${res.status} ${JSON.stringify(res.body)}`);
+    return res.body.token;
+  }
+  async function registerParticipant(data = {}) {
+    const n = crypto.randomBytes(4).toString('hex');
+    const body = { name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: 'senha12345', ...data };
+    const res = await api('post', '/auth/register/participant').send(body);
+    if (res.status !== 201) throw new Error(`register: ${res.status} ${JSON.stringify(res.body)}`);
+    return { ...res.body, email: body.email };
+  }
+  const key = () => `k-${crypto.randomUUID()}`;
+  return { app, api, login, registerParticipant, key, fairMonitor, ctx: app.locals.ctx, close: app.locals.close };
+}
+
+module.exports = { makeApp, fakeFairMonitor, DB_URL };

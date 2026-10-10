@@ -1,0 +1,57 @@
+# Produção na EC2. Os arquivos ficam em /opt/ubn na instância; o deploy do
+# GitHub Actions copia este arquivo e o Caddyfile para lá a cada versão.
+#
+#   /opt/ubn/.env  → segredos (criado UMA vez à mão; nunca vai para o Git)
+#   API_IMAGE      → definido pelo deploy (imagem do ECR com a tag do commit)
+services:
+  api:
+    image: ${API_IMAGE:?defina API_IMAGE}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      TRUST_PROXY: "1"
+    expose: ["3001"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    volumes:
+      # Credencial do BigQuery (opcional): /opt/ubn/secrets/bq.json na EC2.
+      - ./secrets:/run/secrets:ro
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # Proxy com HTTPS automático (Let's Encrypt). Só ele fica exposto à internet.
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # OPCIONAL (mais barato, menos robusto): Postgres na própria EC2 em vez do RDS.
+  # Ative com:  docker compose --profile localdb up -d
+  # e use DATABASE_URL=postgres://ubn:SENHA@db:5432/ubn_app no .env.
+  db:
+    image: postgres:16
+    profiles: ["localdb"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ubn
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:-troque-esta-senha}
+      POSTGRES_DB: ubn_app
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:

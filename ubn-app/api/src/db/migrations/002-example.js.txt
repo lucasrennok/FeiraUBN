@@ -1,0 +1,11 @@
+// Exemplo de migração futura (renomeie para .js para ativar).
+const { DataTypes } = require('sequelize');
+
+module.exports = {
+  async up({ context: { queryInterface } }) {
+    await queryInterface.addColumn('companies', 'instagram', { type: DataTypes.STRING(120), allowNull: true });
+  },
+  async down({ context: { queryInterface } }) {
+    await queryInterface.removeColumn('companies', 'instagram');
+  },
+};

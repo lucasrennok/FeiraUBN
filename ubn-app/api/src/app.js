@@ -1,0 +1,96 @@
+// Monta a aplicação: banco (ORM), serviços, integrações e rotas.
+// Separado do server.js para os testes criarem apps com banco em memória.
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const { rateLimit } = require('express-rate-limit');
+const { connect } = require('./db');
+const { runMigrations } = require('./db/migrate');
+const { loadConfig } = require('./config');
+const { sessionService } = require('./middleware/auth');
+const { errorHandler, HttpError } = require('./middleware/http');
+const { qrService } = require('./services/qr');
+const { scanService } = require('./services/scans');
+const { dashboardService } = require('./services/dashboard');
+const { rosterService } = require('./services/roster');
+const { fairMonitorClient } = require('./integrations/fairMonitor');
+const { hashPassword } = require('./security/crypto');
+const { createAuthRouter } = require('./routes/auth');
+const { createMeRouter } = require('./routes/me');
+const { createCompaniesRouter, createCompanyAreaRouter } = require('./routes/company');
+const { createStaffRouter } = require('./routes/staff');
+
+async function bootstrapStaff({ models, config }) {
+  const { email, password, name } = config.bootstrapStaff;
+  if (!email || !password) return null;
+  const hasStaff = await models.Account.count({ where: { role: 'staff' } });
+  if (hasStaff) return null;
+  return models.Account.create({ role: 'staff', email: email.toLowerCase(), name, passwordHash: hashPassword(password) });
+}
+
+/**
+ * @param {object} [overrides] valores que substituem o ambiente (usado nos testes)
+ * @param {object} [deps] dependências injetáveis (ex.: fairMonitor falso)
+ */
+async function createApp(overrides = {}, deps = {}) {
+  const config = { ...loadConfig(), ...overrides };
+  const { sequelize, models } = await connect(config);
+  if (config.dbAutoMigrate) await runMigrations(sequelize);
+
+  const sessions = sessionService({ models, config });
+  const qr = qrService({ models, config });
+  const fairMonitor = deps.fairMonitor || fairMonitorClient(config);
+  const scans = scanService({ models, config, qr, fairMonitor });
+  const roster = rosterService({ models, config, sequelize, fairMonitor });
+  const dashboard = dashboardService({ models, config, roster });
+
+  const app = express();
+  if (config.trustProxy) app.set('trust proxy', Number(config.trustProxy) || config.trustProxy);
+  app.disable('x-powered-by');
+  app.use(helmet());
+  app.use(
+    cors({
+      // Apps nativos (Android/iOS) não mandam Origin e não passam por CORS.
+      // A lista vale para o Flutter Web e painéis no navegador.
+      origin: (origin, cb) => {
+        if (!origin) return cb(null, true);
+        if (!config.isProd && config.corsOrigins.length === 0) return cb(null, true);
+        return cb(null, config.corsOrigins.includes(origin));
+      },
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      maxAge: 600,
+    })
+  );
+  app.use(express.json({ limit: '100kb' }));
+
+  const limiterOpts = { standardHeaders: 'draft-7', legacyHeaders: false, skip: () => config.disableRateLimit === true };
+  const authLimiter = rateLimit({ ...limiterOpts, windowMs: 15 * 60_000, limit: 20, message: { error: 'too_many_requests', message: 'Muitas tentativas. Aguarde alguns minutos.' } });
+  // Leitores de QR na portaria fazem muitas leituras seguidas: limite alto.
+  const scanLimiter = rateLimit({ ...limiterOpts, windowMs: 60_000, limit: 240, message: { error: 'too_many_requests' } });
+
+  const ctx = { models, sequelize, config, sessions, qr, scans, dashboard, roster, limiter: authLimiter, scanLimiter };
+
+  app.get('/health', async (req, res) => {
+    await sequelize.authenticate();
+    res.json({ ok: true, db: sequelize.getDialect(), fairMonitor: fairMonitor.enabled, roster: config.roster.source });
+  });
+
+  const api = express.Router();
+  api.use('/auth', createAuthRouter(ctx));
+  api.use('/me', createMeRouter(ctx));
+  api.use('/companies', createCompaniesRouter(ctx));
+  api.use('/company', createCompanyAreaRouter(ctx));
+  api.use('/staff', createStaffRouter(ctx));
+  api.use((req, res, next) => next(new HttpError(404, 'not_found', 'Rota não encontrada')));
+  app.use('/api/v1', api);
+  app.use(errorHandler);
+
+  await bootstrapStaff({ models, config });
+
+  app.locals.ctx = ctx;
+  app.locals.close = () => sequelize.close();
+  return app;
+}
+
+module.exports = { createApp };
