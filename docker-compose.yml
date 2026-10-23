@@ -1,6 +1,8 @@
 # Ambiente "igual à produção" na sua máquina: PostgreSQL + API.
+#   copy .env.example .env   (e preencha QR_SECRET e BOOTSTRAP_STAFF_PASSWORD)
 #   docker compose up --build
-# API em http://localhost:3001/api/v1 — login inicial: org@ubn.dev / trocar-esta-senha
+# API em http://localhost:3001/api/v1 — login inicial: org@ubn.dev + a senha do .env
+# Sem segredos fixos no arquivo: o compose se recusa a subir se o .env estiver vazio.
 services:
   db:
     image: postgres:16
@@ -9,7 +11,7 @@ services:
       POSTGRES_PASSWORD: ubn
       POSTGRES_DB: ubn_app
     volumes: [pgdata:/var/lib/postgresql/data]
-    ports: ["5432:5432"]
+    ports: ["127.0.0.1:5432:5432"] # só a sua máquina enxerga o Postgres
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ubn"]
       interval: 3s
@@ -20,9 +22,9 @@ services:
       db: { condition: service_healthy }
     environment:
       DATABASE_URL: postgres://ubn:ubn@db:5432/ubn_app
-      QR_SECRET: troque-por-openssl-rand-hex-32-0000000000000000
+      QR_SECRET: ${QR_SECRET:?defina QR_SECRET no .env (openssl rand -hex 32)}
       BOOTSTRAP_STAFF_EMAIL: org@ubn.dev
-      BOOTSTRAP_STAFF_PASSWORD: trocar-esta-senha
+      BOOTSTRAP_STAFF_PASSWORD: ${BOOTSTRAP_STAFF_PASSWORD:?defina BOOTSTRAP_STAFF_PASSWORD no .env}
       PORT: 3001
     ports: ["3001:3001"]
 volumes:
