@@ -18,6 +18,8 @@ const participantSchema = z.object({
   // Só necessário quando o e-mail já está na lista de inscritos do Sympla:
   // prova que a inscrição é mesmo da pessoa.
   cpf: optText(20),
+  // Consentimento explícito para as empresas receberem o contato. Ausente = não.
+  shareContact: z.boolean().optional(),
 });
 
 const companySchema = z.object({
@@ -80,7 +82,12 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
           }
           participant = rosterMatch;
           await participant.update(
-            { phone: participant.phone || body.phone, university: participant.university || body.university, course: participant.course || body.course },
+            {
+              phone: participant.phone || body.phone,
+              university: participant.university || body.university,
+              course: participant.course || body.course,
+              shareContact: body.shareContact === true,
+            },
             { transaction }
           );
         } else {
@@ -92,6 +99,7 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
               university: body.university,
               course: body.course,
               cpfHash: body.cpf ? cpfHash(config.piiSecret, body.cpf) : null,
+              shareContact: body.shareContact === true,
               source: 'app',
             },
             { transaction }

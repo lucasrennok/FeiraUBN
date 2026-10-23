@@ -11,7 +11,7 @@ Leituras feitas sem internet ficam numa fila no aparelho e são enviadas automat
 ## Rodar
 
 ```powershell
-.\setup_platforms.ps1     # uma vez: gera android/ e ios/ com as permissões
+.\setup_platforms.ps1 -AllowCleartext   # uma vez: gera android/ e ios/ (dev local, API em http)
 flutter run --dart-define=API_URL=http://10.0.2.2:3001/api/v1
 flutter analyze
 flutter test

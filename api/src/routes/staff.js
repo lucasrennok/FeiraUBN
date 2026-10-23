@@ -218,11 +218,13 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     })
   );
 
-  // Reenvia ao fair-monitor as leituras que falharam (ex.: rede caiu).
+  // Reenvia ao fair-monitor as leituras que falharam (ex.: rede caiu, ou o registro
+  // estava fechado) ou que ficaram 'pending' (o servidor reiniciou no meio do envio).
+  // O fair-monitor ignora o clientKey repetido, então reenviar não duplica visita.
   router.post(
     '/integrations/fair-monitor/retry',
     asyncHandler(async (req, res) => {
-      const failed = await Interest.findAll({ where: { fmStatus: 'failed' }, include: [Company, Participant], limit: 500 });
+      const failed = await Interest.findAll({ where: { fmStatus: ['failed', 'pending'] }, include: [Company, Participant], limit: 500 });
       let sent = 0;
       for (const row of failed) {
         const r = await scans.forward(row);

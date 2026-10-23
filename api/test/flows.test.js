@@ -106,7 +106,7 @@ test('3. vitrine pública mostra só empresas aprovadas, sem dados internos', as
 
 test('4 e 5. lista de interesse por QR, com LinkedIn e consentimento', async () => {
   const co = await approvedCompany('Interesse SA');
-  const p = await t.registerParticipant({ name: 'Bruno Costa', phone: '(19) 99999-0000' });
+  const p = await t.registerParticipant({ name: 'Bruno Costa', phone: '(19) 99999-0000', shareContact: true });
   const badLink = await t.api('patch', '/me/profile', p.token).send({ linkedinUrl: 'javascript:alert(1)' });
   assert.equal(badLink.status, 400);
   const prof = await t.api('patch', '/me/profile', p.token).send({ linkedinUrl: 'https://www.linkedin.com/in/bruno-costa' });
@@ -133,13 +133,24 @@ test('4 e 5. lista de interesse por QR, com LinkedIn e consentimento', async () 
   const other = await approvedCompany('Outra Ltda');
   assert.equal((await t.api('get', '/company/interests', other.token)).body.count, 0);
 
-  // Sem consentimento: empresa recebe só o nome.
-  const shy = await t.registerParticipant({ name: 'Carla Reservada' });
-  await t.api('patch', '/me/profile', shy.token).send({ shareContact: false });
+  // Opt-in: quem não marcou "compartilhar" no cadastro não tem o contato entregue.
+  const shy = await t.registerParticipant({ name: 'Carla Reservada', phone: '(19) 98888-0000' });
+  assert.equal(shy.account.participant.shareContact, false);
   const shyQr = (await t.api('get', '/me/qr', shy.token)).body.qr;
   const s2 = await t.api('post', '/company/scans', co.token).send({ qr: shyQr, clientKey: t.key() });
   assert.equal(s2.body.participant.name, 'Carla Reservada');
   assert.equal(s2.body.participant.email, null);
+  assert.equal(s2.body.participant.phone, null);
+
+  // Quem autoriza depois no perfil passa a ser entregue; ao revogar, deixa de ser.
+  const other2 = await approvedCompany('Segunda SA');
+  await t.api('patch', '/me/profile', shy.token).send({ shareContact: true });
+  const s3 = await t.api('post', '/company/scans', other2.token).send({ qr: shyQr, clientKey: t.key() });
+  assert.equal(s3.body.participant.email, shy.email);
+  await t.api('patch', '/me/profile', shy.token).send({ shareContact: false });
+  const third = await approvedCompany('Terceira SA');
+  const s4 = await t.api('post', '/company/scans', third.token).send({ qr: shyQr, clientKey: t.key() });
+  assert.equal(s4.body.participant.email, null);
 
   // O participante vê por onde passou.
   const act = await t.api('get', '/me/activity', p.token);

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Mesmo que setup_platforms.ps1, para Linux/macOS.
 set -euo pipefail
-# ALLOW_CLEARTEXT=0 para builds de produção (API em https): não libera http.
-ALLOW_CLEARTEXT="${ALLOW_CLEARTEXT:-1}"
+# Por padrão NÃO libera http (builds de produção, API em https).
+# Só para desenvolvimento local (API em http://10.0.2.2:3001): ALLOW_CLEARTEXT=1 ./setup_platforms.sh
+ALLOW_CLEARTEXT="${ALLOW_CLEARTEXT:-0}"
 flutter create . --platforms=android,ios --project-name ubn_app --org org.ubn
 flutter pub get
 M=android/app/src/main/AndroidManifest.xml

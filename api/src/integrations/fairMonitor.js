@@ -22,13 +22,25 @@ async function columnsOf(db, table) {
   return new Set(rows.map((r) => r.name));
 }
 
+// Monta o SELECT. Coluna obrigatória ausente = o fair-monitor mudou o schema:
+// falha com mensagem clara em vez de importar NULL em silêncio. Coluna opcional
+// ausente vira NULL, com aviso no log.
+function selectList(table, cols, required, optional) {
+  const missing = required.filter((c) => !cols.has(c));
+  if (missing.length) {
+    throw new Error(`fair-monitor: a tabela ${table} não tem a(s) coluna(s) ${missing.join(', ')}. O schema dele mudou?`);
+  }
+  const absent = optional.filter((c) => !cols.has(c));
+  if (absent.length) console.warn(`fair-monitor: tabela ${table} sem as colunas opcionais ${absent.join(', ')} (vão como NULL)`);
+  return [...required, ...optional].map((c) => (cols.has(c) ? `"${c}"` : `NULL AS "${c}"`)).join(', ');
+}
+
 /** Inscritos do fair-monitor (tabela `participants`, a cópia local do Sympla). */
 async function readFairMonitorRoster(dbPath) {
   const db = openFairMonitorDb(dbPath);
   try {
     const cols = await columnsOf(db, 'participants');
-    const want = ['id', 'name', 'email', 'phone', 'cpf', 'linkedin', 'university', 'course'];
-    const select = want.map((c) => (cols.has(c) ? `"${c}"` : `NULL AS "${c}"`)).join(', ');
+    const select = selectList('participants', cols, ['id', 'name', 'email'], ['phone', 'cpf', 'linkedin', 'university', 'course']);
     return await db.query(`SELECT ${select} FROM participants`, { type: QueryTypes.SELECT });
   } finally {
     await db.close();
@@ -40,8 +52,7 @@ async function readFairMonitorStands(dbPath) {
   const db = openFairMonitorDb(dbPath);
   try {
     const cols = await columnsOf(db, 'stands');
-    const want = ['id', 'name', 'token', 'slug', 'tier', 'logo'];
-    const select = want.map((c) => (cols.has(c) ? `"${c}"` : `NULL AS "${c}"`)).join(', ');
+    const select = selectList('stands', cols, ['id', 'name', 'token'], ['slug', 'tier', 'logo']);
     return await db.query(`SELECT ${select} FROM stands ORDER BY id`, { type: QueryTypes.SELECT });
   } finally {
     await db.close();
