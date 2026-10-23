@@ -32,7 +32,9 @@ const COMPANIES = [
   ['Studio Pixel', 'encontro', 'Estúdio de jogos mobile.', 'Pavilhão C — estande 7'],
   ['Energia Sol', 'encontro', 'Energia renovável e eficiência energética.', 'Pavilhão C — estande 8'],
 ];
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// Número em [0, 1) do gerador criptográfico (dados fictícios; evita Math.random).
+const random = () => crypto.randomInt(0, 2 ** 32) / 2 ** 32;
+const pick = (a) => a[Math.floor(random() * a.length)];
 
 (async () => {
   const config = loadConfig();
@@ -65,9 +67,9 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
     const f = pick(FIRST); const l = pick(LAST);
     const p = await Participant.create({
       name: `${f} ${l}`, email: `${f}.${l}.${i}@example.com`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''),
-      phone: `(19) 9${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
+      phone: `(19) 9${String(Math.floor(random() * 1e8)).padStart(8, '0')}`,
       university: pick(UNIS), course: pick(COURSES), source: 'app',
-      linkedinUrl: Math.random() < 0.6 ? `https://www.linkedin.com/in/${f}-${l}-${i}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') : null,
+      linkedinUrl: random() < 0.6 ? `https://www.linkedin.com/in/${f}-${l}-${i}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') : null,
     });
     await qr.issue(p.id);
     people.push(p);
@@ -81,16 +83,16 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
   let checkins = 0; let interests = 0;
   for (const p of people.slice(1)) {
     for (const base of [today, tomorrow]) {
-      if (Math.random() < 0.3) continue; // ~30% falta em cada dia
-      const at = new Date(base); at.setUTCHours(13 + Math.floor(Math.random() * 7), Math.floor(Math.random() * 60), 0, 0);
+      if (random() < 0.3) continue; // ~30% falta em cada dia
+      const at = new Date(base); at.setUTCHours(13 + Math.floor(random() * 7), Math.floor(random() * 60), 0, 0);
       await Checkin.create({ participantId: p.id, day: dayOf(at, config.timeZone), checkedInAt: at, gate: pick(['Portão 1', 'Portão 2']), clientKey: crypto.randomUUID(), scannedById: staff.id });
       checkins += 1;
       for (const c of companies) {
-        if (Math.random() < 0.18) {
-          const t = new Date(at.getTime() + Math.random() * 3 * 3600_000);
+        if (random() < 0.18) {
+          const t = new Date(at.getTime() + random() * 3 * 3600_000);
           const [, created] = await Interest.findOrCreate({
             where: { companyId: c.id, participantId: p.id },
-            defaults: { day: dayOf(t, config.timeZone), capturedAt: t, clientKey: crypto.randomUUID(), rating: 1 + Math.floor(Math.random() * 5) },
+            defaults: { day: dayOf(t, config.timeZone), capturedAt: t, clientKey: crypto.randomUUID(), rating: 1 + Math.floor(random() * 5) },
           });
           if (created) interests += 1;
         }

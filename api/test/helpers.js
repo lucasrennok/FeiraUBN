@@ -55,7 +55,8 @@ async function makeApp(overrides = {}, deps = {}) {
   }
   async function registerParticipant(data = {}) {
     const n = crypto.randomBytes(4).toString('hex');
-    const body = { name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: 'senha12345', ...data };
+    // Senha aleatória por pessoa (sem credencial fixa no código de teste).
+    const body = { name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: crypto.randomBytes(12).toString('base64url'), ...data };
     const res = await api('post', '/auth/register/participant').send(body);
     if (res.status !== 201) throw new Error(`register: ${res.status} ${JSON.stringify(res.body)}`);
     return { ...res.body, email: body.email };

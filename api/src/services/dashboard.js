@@ -29,7 +29,7 @@ function dashboardService({ models, config, roster }) {
     const attendedAnyDay = await Checkin.count({ distinct: true, col: 'participant_id' });
 
     const labels = Object.fromEntries(eventDays.map((d) => [d.day, d.label]));
-    const allDays = [...new Set([...eventDays.map((d) => d.day), ...Object.keys(checkinDays), ...Object.keys(interestDays)])].sort();
+    const allDays = [...new Set([...eventDays.map((d) => d.day), ...Object.keys(checkinDays), ...Object.keys(interestDays)])].sort((a, b) => a.localeCompare(b));
 
     const days = [];
     for (const day of allDays) {
