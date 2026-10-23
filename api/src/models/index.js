@@ -29,8 +29,9 @@ function defineModels(sequelize) {
       rosterLinkedinUrl: { type: DataTypes.STRING(300), allowNull: true },
       // HMAC do CPF — nunca o CPF. Serve só para provar posse da inscrição.
       cpfHash: { type: DataTypes.STRING(64), allowNull: true },
-      // Consentimento: empresas que lerem o QR recebem e-mail/telefone/LinkedIn.
-      shareContact: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+      // Consentimento (opt-in, LGPD): só quem marcou recebe e-mail/telefone/LinkedIn
+      // nas empresas que lerem o QR. Sem escolha da pessoa, não compartilha.
+      shareContact: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       source: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'app' }, // app | roster
     },
     opts('participants', { indexes: [{ fields: ['email'] }] })
@@ -134,7 +135,7 @@ function defineModels(sequelize) {
       note: { type: DataTypes.TEXT, allowNull: true },
       rating: { type: DataTypes.INTEGER, allowNull: true, validate: { min: 1, max: 5 } },
       clientKey: { type: DataTypes.STRING(80), allowNull: false, unique: true },
-      // Encaminhamento ao fair-monitor: sent | failed | skipped
+      // Encaminhamento ao fair-monitor: pending | sent | failed | skipped
       fmStatus: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'skipped' },
       fmError: { type: DataTypes.STRING(300), allowNull: true },
     },

@@ -23,7 +23,7 @@ class Participant {
     this.university,
     this.course,
     this.linkedinUrl,
-    this.shareContact = true,
+    this.shareContact = false,
   });
 
   factory Participant.fromJson(Map<String, dynamic> j) => Participant(
@@ -35,7 +35,7 @@ class Participant {
         university: j['university'] as String?,
         course: j['course'] as String?,
         linkedinUrl: j['linkedinUrl'] as String?,
-        shareContact: j['shareContact'] != false,
+        shareContact: j['shareContact'] == true,
       );
 
   String get subtitle => [course, university].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
