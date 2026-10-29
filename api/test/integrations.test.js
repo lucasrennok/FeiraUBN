@@ -7,7 +7,7 @@ const http = require('node:http');
 const express = require('express');
 const { Sequelize } = require('sequelize');
 const { makeApp } = require('./helpers');
-const { fairMonitorClient } = require('../src/integrations/fairMonitor');
+const { fairMonitorClient, readFairMonitorRoster, readFairMonitorStands } = require('../src/integrations/fairMonitor');
 const { rosterQuery } = require('../src/integrations/bigquery');
 
 // Um banco no formato do fair-monitor (as colunas que ele realmente tem).
@@ -69,8 +69,24 @@ test('importa inscritos e estandes do banco do fair-monitor; participante reivin
   const call = t.fairMonitor.calls.at(-1);
   assert.equal(call.token, 'aaaabbbbccccdddd0000111122223333');
   assert.equal(call.badgeId, 1001);
-  assert.equal((await t.api('get', '/staff/dashboard', staff)).body.integrations.fairMonitorForwarding.sent, 1);
+  // O envio roda em segundo plano: espera o status chegar a 'sent'.
+  let sent = 0;
+  for (let i = 0; i < 40 && sent !== 1; i += 1) {
+    sent = (await t.api('get', '/staff/dashboard', staff)).body.integrations.fairMonitorForwarding.sent || 0;
+    if (sent !== 1) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(sent, 1);
   await t.close();
+});
+
+test('fair-monitor com schema alterado: coluna obrigatória ausente falha com mensagem clara', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-')), 'fair-monitor.db');
+  const db = new Sequelize({ dialect: 'sqlite', storage: file, logging: false });
+  await db.query('CREATE TABLE stands (id INTEGER PRIMARY KEY, name TEXT)'); // sem token
+  await db.query('CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, email TEXT)'); // sem colunas opcionais
+  await db.close();
+  await assert.rejects(readFairMonitorStands(file), /stands.*token/);
+  assert.deepEqual(await readFairMonitorRoster(file), []);
 });
 
 test('cliente HTTP do fair-monitor: envia a visita no formato da API dele e trata 410', async () => {

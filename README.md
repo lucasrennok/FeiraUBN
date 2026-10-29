@@ -65,7 +65,7 @@ Logins criados pelo seed (senha `senha12345`):
 ```powershell
 # 2) App
 cd ..\mobile
-.\setup_platforms.ps1   # gera android/ e ios/ e adiciona as permissões de câmera e rede
+.\setup_platforms.ps1 -AllowCleartext   # gera android/ e ios/, com câmera, rede e http (só dev local)
 flutter run --dart-define=API_URL=http://10.0.2.2:3001/api/v1
 ```
 
@@ -76,6 +76,7 @@ flutter run --dart-define=API_URL=http://10.0.2.2:3001/api/v1
 ### Ambiente igual ao de produção (PostgreSQL)
 
 ```powershell
+copy .env.example .env        # preencha QR_SECRET e BOOTSTRAP_STAFF_PASSWORD
 docker compose up --build     # na raiz: Postgres 16 + API na porta 3001
 ```
 
@@ -88,6 +89,7 @@ O QR contém só `UBN1.` seguido de 43 caracteres, por exemplo `UBN1.H5m5bWsdQsb
 - **O banco não guarda o QR.** Ele guarda o nonce e `HMAC(QR_SECRET, conteúdo)`. Quem vazar o banco continua sem conseguir gerar QRs.
 - **Revogável.** Em "Gerar novo QR Code", o anterior para de funcionar na hora (celular perdido, print compartilhado).
 - **Só quem deve consegue ler.** Só funcionários (portaria) e empresas **aprovadas** (estandes) resolvem um QR na API. Qualquer falha responde o mesmo `404 qr_invalid`, para não revelar se o código existiu.
+- **Contato só com consentimento (opt-in).** A empresa que lê o QR vê nome, universidade e curso. E-mail, telefone e LinkedIn só chegam se a pessoa marcou "Compartilhar meu contato" no cadastro ou no perfil; sem escolha, não compartilha.
 - **Print repassado não multiplica entradas.** A entrada é única por pessoa por dia, e o staff vê nome e curso para conferir.
 
 Outros cuidados:
@@ -110,7 +112,7 @@ Nada no `fair-monitor` precisa ser alterado.
 | Inscritos do **BigQuery** | `ROSTER_SOURCE=bigquery` + credencial | Lê a mesma tabela gold do Sympla. É **upsert** pelo número da inscrição: o que a pessoa editou no app (LinkedIn, consentimento) nunca é apagado. |
 | Inscritos do **banco do fair-monitor** | `ROSTER_SOURCE=fair-monitor-sqlite` + `FAIR_MONITOR_DB_PATH` | Mesma coisa, lendo o SQLite dele em modo somente leitura. Útil para testes sem acesso ao BigQuery. |
 | **Estandes** do fair-monitor | `POST /staff/integrations/fair-monitor/import-stands` | As 25 empresas viram empresas aprovadas, com o token do estande. |
-| **Visitas** no fair-monitor | `FAIR_MONITOR_URL` | Cada leitura de QR de uma empresa vira visita no fair-monitor, então relatório, CSV, prêmios, sorteio e panorama continuam funcionando lá. Se falhar, a leitura não se perde: dá para reenviar com `POST /staff/integrations/fair-monitor/retry`. |
+| **Visitas** no fair-monitor | `FAIR_MONITOR_URL` | Cada leitura de QR de uma empresa vira visita no fair-monitor, então relatório, CSV, prêmios, sorteio e panorama continuam funcionando lá. O envio roda em segundo plano (a resposta ao estande não espera). Se falhar, a leitura não se perde: dá para reenviar com `POST /staff/integrations/fair-monitor/retry`. **O fair-monitor precisa estar com `VISITS_OPEN=1`**; com a captura fechada ele recusa (HTTP 410) e as leituras ficam `failed` até você reabrir e rodar o reenvio. |
 
 **Vínculo da inscrição.** Quem já se inscreveu pelo Sympla e cria a conta no app com o mesmo e-mail precisa informar o CPF. Ele é comparado ao HMAC importado. Se conferir, a conta herda o número da inscrição e o histórico.
 
@@ -155,7 +157,7 @@ As leituras (`/staff/checkins` e `/company/scans`) são **idempotentes** pelo `c
 1. Crie um PostgreSQL (Cloud SQL) e defina `DATABASE_URL`, `DATABASE_SSL=1`, `NODE_ENV=production` e `QR_SECRET` (gere com `openssl rand -hex 32`).
 2. Rode `npm run db:migrate` e `npm run create-staff -- email@ubn.org "Nome"`. Ou suba pelo `Dockerfile`, que já migra no início.
 3. Coloque a API atrás de HTTPS (Cloud Run, ou nginx/Caddy com `TRUST_PROXY=1`).
-4. Gere o app com `flutter build apk --dart-define=API_URL=https://SEU-DOMINIO/api/v1` e **remova** `usesCleartextTraffic` do AndroidManifest.
+4. Gere o app com `flutter build apk --dart-define=API_URL=https://SEU-DOMINIO/api/v1` e gere `android/` com `.\setup_platforms.ps1` **sem** `-AllowCleartext` (o padrão não libera http).
 
 ## Limitações conhecidas e próximos passos
 

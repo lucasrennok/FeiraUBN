@@ -9,7 +9,7 @@ usermod -aG docker ec2-user
 
 # Plugin docker compose v2
 mkdir -p /usr/local/lib/docker/cli-plugins
-curl -fsSL "https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64" \
+curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64" \
   -o /usr/local/lib/docker/cli-plugins/docker-compose
 chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
@@ -18,7 +18,7 @@ mkdir -p /opt/ubn
 chmod 700 /opt/ubn
 
 # Swap de 1 GB: dá folga para instâncias pequenas (t3.micro).
-if [ ! -f /swapfile ]; then
+if [[ ! -f /swapfile ]]; then
   dd if=/dev/zero of=/swapfile bs=1M count=1024
   chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
   echo '/swapfile swap swap defaults 0 0' >> /etc/fstab

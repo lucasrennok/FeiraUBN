@@ -12,7 +12,7 @@ function participantForStaff(p) {
 }
 
 function participantForCompany(p) {
-  const share = p.shareContact !== false;
+  const share = p.shareContact === true;
   return {
     id: p.id,
     name: p.name,
@@ -92,11 +92,19 @@ function scanService({ models, config, qr, fairMonitor }) {
       rating: rating || null,
       clientKey,
       scannedById: scannedBy ? scannedBy.id : null,
+      fmStatus: fairMonitor.enabled ? 'pending' : 'skipped',
     });
     // Integração: registra a mesma visita no fair-monitor (relatório, prêmios,
-    // panorama e sorteio continuam funcionando lá). Falha não derruba a leitura.
-    const fm = await fairMonitor.forwardVisit({ company, participant, interest: row });
-    await row.update({ fmStatus: fm.status, fmError: fm.error || null });
+    // panorama e sorteio continuam funcionando lá). Roda em segundo plano para
+    // a resposta ao estande não esperar o fair-monitor (timeout de vários
+    // segundos se ele estiver fora do ar). Se o processo cair no meio, a linha
+    // fica 'pending' e o reenvio (POST /staff/integrations/fair-monitor/retry)
+    // a pega; o fair-monitor ignora o clientKey repetido.
+    if (fairMonitor.enabled) {
+      row.Company = company;
+      row.Participant = participant;
+      forward(row).catch((err) => console.error('fair-monitor: falha ao atualizar o status da leitura', err.message));
+    }
     return { status: 201, body: { result: 'registered', participant: participantForCompany(participant), interest: row } };
   }
 
