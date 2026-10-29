@@ -6,6 +6,13 @@ function bool(v, def = false) {
   return ['1', 'true', 'yes', 'sim'].includes(String(v).trim().toLowerCase());
 }
 
+// Sem regex (/\/+$/ tem custo super-linear por backtracking em entradas longas).
+function stripTrailingSlashes(s) {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '/') end -= 1;
+  return s.slice(0, end);
+}
+
 function list(v) {
   return String(v || '')
     .split(',')
@@ -63,7 +70,7 @@ function loadConfig(env = process.env) {
       dbPath: env.FAIR_MONITOR_DB_PATH || '',
       // URL do fair-monitor (para encaminhar as leituras das empresas como visitas
       // e montar a URL das logos). Vazio = não encaminha.
-      baseUrl: (env.FAIR_MONITOR_URL || '').replace(/\/+$/, ''),
+      baseUrl: stripTrailingSlashes(env.FAIR_MONITOR_URL || ''),
       timeoutMs: Number(env.FAIR_MONITOR_TIMEOUT_MS) || 4000,
     },
     bigquery: {

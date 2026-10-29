@@ -24,6 +24,8 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
   // O campo de CPF só aparece quando a API diz que o e-mail já está na lista
   // de inscritos do Sympla (para provar que a inscrição é da pessoa).
   bool _askCpf = false;
+  // Consentimento opt-in: começa desmarcado e a conta é criada com ou sem ele.
+  bool _share = false;
 
   @override
   void dispose() {
@@ -46,6 +48,7 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
         'phone': _opt(_phone),
         'university': _opt(_university),
         'course': _opt(_course),
+        'shareContact': _share,
         if (_askCpf) 'cpf': _opt(_cpf),
       });
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
@@ -110,14 +113,18 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
           TextFormField(controller: _university, decoration: const InputDecoration(labelText: 'Universidade')),
           const SizedBox(height: 12),
           TextFormField(controller: _course, decoration: const InputDecoration(labelText: 'Curso')),
-          const SizedBox(height: 24),
-          BusyButton(label: 'Criar conta', onPressed: _submit),
           const SizedBox(height: 12),
-          Text(
-            'Ao criar a conta, você concorda que as empresas que lerem seu QR Code no estande recebam seu nome, '
-            'e-mail, telefone e LinkedIn. Você pode desligar isso no seu perfil.',
-            style: Theme.of(context).textTheme.bodySmall,
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: _share,
+            onChanged: (v) => setState(() => _share = v ?? false),
+            title: const Text('Compartilhar meu contato com as empresas'),
+            subtitle: const Text('Opcional. Se marcar, a empresa que ler seu QR no estande recebe seu e-mail, '
+                'telefone e LinkedIn. Se não marcar, ela vê só seu nome e curso. Você pode mudar isso no perfil.'),
           ),
+          const SizedBox(height: 12),
+          BusyButton(label: 'Criar conta', onPressed: _submit),
         ]),
       ),
     );
