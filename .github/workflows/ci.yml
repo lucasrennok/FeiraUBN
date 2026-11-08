@@ -1,6 +1,8 @@
-# Roda em todo push e pull request:
+# Roda em todo push na master e em pull request:
 #  - API: testes em SQLite e em PostgreSQL 16
-#  - App: flutter analyze + flutter test + build do APK (artefato para baixar)
+#  - App: flutter analyze + flutter test
+# O APK (demorado e pesado) só é gerado quando você pede:
+#   Actions → CI → Run workflow. Fica para baixar por 3 dias.
 name: CI
 
 on:
@@ -48,7 +50,26 @@ jobs:
           TEST_DATABASE_URL: postgres://ubn:ubn@localhost:5432/ubn_test
 
   mobile:
-    name: App Flutter
+    name: App Flutter (analyze + test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  apk:
+    name: Gerar APK (só manual)
+    # Só roda pelo botão "Run workflow" e depois que analyze/test passarem.
+    if: github.event_name == 'workflow_dispatch'
+    needs: mobile
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -67,8 +88,6 @@ jobs:
         run: bash setup_platforms.sh
         env:
           ALLOW_CLEARTEXT: "0"
-      - run: flutter analyze
-      - run: flutter test
       - name: Build do APK
         # API_URL vem de Settings → Secrets and variables → Actions → Variables.
         run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://api.exemplo.org/api/v1' }}
@@ -76,4 +95,4 @@ jobs:
         with:
           name: ubn-app-apk
           path: mobile/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 14
+          retention-days: 3
