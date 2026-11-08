@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 
 import '../../api/models.dart';
 import '../../state/session.dart';
+import '../shared/export_sheet.dart';
 import '../shared/widgets.dart';
+import 'map_editor_screen.dart';
 
 /// Painel da organização (funcionalidade 6): empresas, participantes, faltas
 /// e movimento de cada dia.
@@ -60,6 +62,41 @@ class DashboardTab extends StatelessWidget {
                   ]),
                 ),
               ),
+            const SectionTitle('Ferramentas'),
+            Card(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Column(children: [
+                ListTile(
+                  leading: const Icon(Icons.map_outlined),
+                  title: const Text('Mapa do evento'),
+                  subtitle: const Text('Imagem da planta e posição dos estandes'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MapEditorScreen())),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.file_download_outlined),
+                  title: const Text('Exportar participantes'),
+                  subtitle: const Text('CSV ou Excel protegido por senha'),
+                  onTap: () => runProtectedExport(
+                    context,
+                    title: 'Exportar participantes',
+                    fetch: (format) => api.exportStaff('participants', format),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.file_download_outlined),
+                  title: const Text('Exportar leituras nos estandes'),
+                  subtitle: const Text('Quem passou em qual empresa, com senha'),
+                  onTap: () => runProtectedExport(
+                    context,
+                    title: 'Exportar leituras nos estandes',
+                    fetch: (format) => api.exportStaff('interests', format),
+                  ),
+                ),
+              ]),
+            ),
             const SectionTitle('Empresas com mais interessados'),
             if (d.topCompanies.isEmpty)
               const Padding(padding: EdgeInsets.all(16), child: Text('Nenhuma leitura ainda.')),

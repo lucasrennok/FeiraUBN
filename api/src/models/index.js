@@ -4,8 +4,11 @@
 const { DataTypes } = require('sequelize');
 
 const ROLES = ['staff', 'company', 'participant'];
+// Contas de empresa: a conta principal (owner) cadastra os funcionários (member).
+const COMPANY_ROLES = ['owner', 'member'];
 const ACCOUNT_STATUS = ['active', 'pending', 'disabled'];
 const COMPANY_STATUS = ['pending', 'approved', 'rejected'];
+const MISSION_TYPES = ['stands_visited', 'specific_stands', 'checkin_days'];
 
 function defineModels(sequelize) {
   const opts = (tableName, extra = {}) => ({ tableName, underscored: true, ...extra });
@@ -57,6 +60,9 @@ function defineModels(sequelize) {
       // Integração com o fair-monitor: slug e token do estande correspondente.
       fairMonitorSlug: { type: DataTypes.STRING(80), allowNull: true, unique: true },
       fairMonitorToken: { type: DataTypes.STRING(64), allowNull: true },
+      // Posição do estande no mapa do evento, em fração da imagem (0 a 1).
+      mapX: { type: DataTypes.FLOAT, allowNull: true, validate: { min: 0, max: 1 } },
+      mapY: { type: DataTypes.FLOAT, allowNull: true, validate: { min: 0, max: 1 } },
     },
     opts('companies', { indexes: [{ fields: ['status'] }, { fields: ['cnpj'] }] })
   );
@@ -70,8 +76,15 @@ function defineModels(sequelize) {
       name: { type: DataTypes.STRING(200), allowNull: true },
       passwordHash: { type: DataTypes.STRING(200), allowNull: false },
       status: { type: DataTypes.STRING(12), allowNull: false, defaultValue: 'active', validate: { isIn: [ACCOUNT_STATUS] } },
+      // Login alternativo ao e-mail (funcionários de empresa). Único quando existe.
+      username: { type: DataTypes.STRING(40), allowNull: true },
+      jobTitle: { type: DataTypes.STRING(120), allowNull: true }, // cargo
+      companyRole: { type: DataTypes.STRING(10), allowNull: true, validate: { isIn: [COMPANY_ROLES] } },
+      // Termo de aceite: versão aceita e quando. Versão diferente da atual = pede de novo.
+      termsVersion: { type: DataTypes.STRING(20), allowNull: true },
+      termsAcceptedAt: { type: DataTypes.DATE, allowNull: true },
     },
-    opts('accounts')
+    opts('accounts', { indexes: [{ name: 'accounts_username_unique', unique: true, fields: ['username'] }] })
   );
 
   // Sessão = token opaco no app; aqui só o SHA-256 dele (um banco vazado não
@@ -144,6 +157,106 @@ function defineModels(sequelize) {
     })
   );
 
+  // ── Configurações do evento (chave/valor), ex.: imagem do mapa ──────────
+  const Setting = sequelize.define(
+    'Setting',
+    {
+      key: { type: DataTypes.STRING(60), primaryKey: true },
+      value: { type: DataTypes.TEXT, allowNull: true },
+    },
+    opts('settings')
+  );
+
+  // ── Termo de aceite: prova de cada aceite (LGPD, art. 8º §2º) ───────────
+  const TermsAcceptance = sequelize.define(
+    'TermsAcceptance',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      version: { type: DataTypes.STRING(20), allowNull: false },
+      acceptedAt: { type: DataTypes.DATE, allowNull: false },
+      context: { type: DataTypes.STRING(20), allowNull: false }, // register | login | member
+    },
+    opts('terms_acceptances', { indexes: [{ fields: ['account_id'] }] })
+  );
+
+  // ── Mapa: anotações do participante sobre cada estande ──────────────────
+  const StandNote = sequelize.define(
+    'StandNote',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      note: { type: DataTypes.TEXT, allowNull: true },
+      visited: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // marcado pela pessoa
+      wantToVisit: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    },
+    opts('stand_notes', { indexes: [{ unique: true, fields: ['participant_id', 'company_id'] }] })
+  );
+
+  // ── Gamificação: missões cadastradas pelo staff ─────────────────────────
+  // stands_visited  → ler o QR em `target` estandes diferentes
+  // specific_stands → passar em todos os estandes de `companyIds`
+  // checkin_days    → entrar no evento em `target` dias diferentes
+  const Mission = sequelize.define(
+    'Mission',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      title: { type: DataTypes.STRING(120), allowNull: false },
+      description: { type: DataTypes.TEXT, allowNull: true },
+      type: { type: DataTypes.STRING(20), allowNull: false, validate: { isIn: [MISSION_TYPES] } },
+      target: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+      // Lista de ids (JSON em texto, portável entre SQLite e PostgreSQL).
+      companyIds: { type: DataTypes.TEXT, allowNull: true },
+      reward: { type: DataTypes.STRING(200), allowNull: true }, // prêmio
+      active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+      sortOrder: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    },
+    opts('missions')
+  );
+
+  // Entrega do prêmio de uma missão (uma por pessoa por missão).
+  const MissionRedemption = sequelize.define(
+    'MissionRedemption',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      redeemedAt: { type: DataTypes.DATE, allowNull: false },
+    },
+    opts('mission_redemptions', { indexes: [{ unique: true, fields: ['mission_id', 'participant_id'] }] })
+  );
+
+  // ── Sorteios das empresas entre os visitantes do estande ────────────────
+  const Raffle = sequelize.define(
+    'Raffle',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      title: { type: DataTypes.STRING(120), allowNull: false },
+      prize: { type: DataTypes.STRING(200), allowNull: true },
+      requested: { type: DataTypes.INTEGER, allowNull: false },
+      eligibleCount: { type: DataTypes.INTEGER, allowNull: false },
+      drawnAt: { type: DataTypes.DATE, allowNull: false },
+    },
+    opts('raffles', { indexes: [{ fields: ['company_id'] }] })
+  );
+
+  // Ganhador: único por empresa — quem já foi premiado não entra de novo.
+  const RaffleWinner = sequelize.define(
+    'RaffleWinner',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    },
+    opts('raffle_winners', { indexes: [{ unique: true, fields: ['company_id', 'participant_id'] }, { fields: ['raffle_id'] }] })
+  );
+
+  // ── Registro das exportações (quem exportou o quê e quando; nunca a senha) ─
+  const ExportLog = sequelize.define(
+    'ExportLog',
+    {
+      id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+      dataset: { type: DataTypes.STRING(20), allowNull: false },
+      format: { type: DataTypes.STRING(6), allowNull: false },
+      rows: { type: DataTypes.INTEGER, allowNull: false },
+    },
+    opts('export_logs')
+  );
+
   // ── Relações ────────────────────────────────────────────────────────────
   Account.belongsTo(Participant, { foreignKey: { name: 'participantId', allowNull: true }, onDelete: 'SET NULL' });
   Participant.hasOne(Account, { foreignKey: 'participantId' });
@@ -165,7 +278,30 @@ function defineModels(sequelize) {
   Participant.hasMany(Interest, { foreignKey: 'participantId' });
   Interest.belongsTo(Account, { as: 'scannedBy', foreignKey: { name: 'scannedById', allowNull: true }, onDelete: 'SET NULL' });
 
-  return { Participant, Company, Account, Session, QrCode, EventDay, Checkin, Interest };
+  TermsAcceptance.belongsTo(Account, { foreignKey: { name: 'accountId', allowNull: false }, onDelete: 'CASCADE' });
+
+  StandNote.belongsTo(Participant, { foreignKey: { name: 'participantId', allowNull: false }, onDelete: 'CASCADE' });
+  StandNote.belongsTo(Company, { foreignKey: { name: 'companyId', allowNull: false }, onDelete: 'CASCADE' });
+
+  MissionRedemption.belongsTo(Mission, { foreignKey: { name: 'missionId', allowNull: false }, onDelete: 'CASCADE' });
+  Mission.hasMany(MissionRedemption, { foreignKey: 'missionId' });
+  MissionRedemption.belongsTo(Participant, { foreignKey: { name: 'participantId', allowNull: false }, onDelete: 'CASCADE' });
+  MissionRedemption.belongsTo(Account, { as: 'redeemedBy', foreignKey: { name: 'redeemedById', allowNull: true }, onDelete: 'SET NULL' });
+
+  Raffle.belongsTo(Company, { foreignKey: { name: 'companyId', allowNull: false }, onDelete: 'CASCADE' });
+  Raffle.belongsTo(Account, { as: 'drawnBy', foreignKey: { name: 'drawnById', allowNull: true }, onDelete: 'SET NULL' });
+  Raffle.hasMany(RaffleWinner, { foreignKey: 'raffleId' });
+  RaffleWinner.belongsTo(Raffle, { foreignKey: { name: 'raffleId', allowNull: false }, onDelete: 'CASCADE' });
+  RaffleWinner.belongsTo(Company, { foreignKey: { name: 'companyId', allowNull: false }, onDelete: 'CASCADE' });
+  RaffleWinner.belongsTo(Participant, { foreignKey: { name: 'participantId', allowNull: false }, onDelete: 'CASCADE' });
+
+  ExportLog.belongsTo(Account, { foreignKey: { name: 'accountId', allowNull: true }, onDelete: 'SET NULL' });
+  ExportLog.belongsTo(Company, { foreignKey: { name: 'companyId', allowNull: true }, onDelete: 'SET NULL' });
+
+  return {
+    Participant, Company, Account, Session, QrCode, EventDay, Checkin, Interest,
+    Setting, TermsAcceptance, StandNote, Mission, MissionRedemption, Raffle, RaffleWinner, ExportLog,
+  };
 }
 
-module.exports = { defineModels, ROLES, ACCOUNT_STATUS, COMPANY_STATUS };
+module.exports = { defineModels, ROLES, ACCOUNT_STATUS, COMPANY_STATUS, COMPANY_ROLES, MISSION_TYPES };

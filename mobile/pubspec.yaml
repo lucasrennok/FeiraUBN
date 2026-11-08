@@ -1,5 +1,5 @@
 name: ubn_app
-description: App da feira UBN — QR Code de entrada, vitrine de empresas, lista de interesse e painel da organização.
+description: App da feira UBN — QR Code de entrada, mapa, missões, vitrine de empresas, lista de interesse, sorteios e painel da organização.
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -17,6 +17,8 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^6.0.2
   url_launcher: ^6.3.0
+  # Salvar/compartilhar os arquivos exportados (CSV/Excel com senha).
+  share_plus: ^12.0.2
 
 dev_dependencies:
   flutter_test:

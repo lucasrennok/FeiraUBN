@@ -25,10 +25,10 @@ lib/
   api/                   cliente HTTP e modelos
   state/                 sessão (token no Keystore/Keychain) e fila offline de leituras
   ui/auth/               login, cadastro de participante, solicitação de empresa
-  ui/participant/        QR, perfil
-  ui/company/            leitor, lista de interesse, perfil da empresa
-  ui/staff/              portaria, aprovações, painel
-  ui/shared/             leitor de QR reutilizável, vitrine, componentes
+  ui/participant/        QR, mapa do evento, missões, perfil
+  ui/company/            leitor, lista de interesse, sorteios, funcionários, perfil da empresa
+  ui/staff/              portaria, aprovações, missões e balcão de prêmios, painel, editor do mapa
+  ui/shared/             leitor de QR, vitrine, mapa, termo de aceite, exportação com senha, componentes
 ```
 
-Pacotes: `http`, `provider`, `flutter_secure_storage`, `shared_preferences`, `qr_flutter`, `mobile_scanner` e `url_launcher`.
+Pacotes: `http`, `provider`, `flutter_secure_storage`, `shared_preferences`, `qr_flutter`, `mobile_scanner`, `url_launcher` e `share_plus` (salvar/compartilhar os arquivos exportados). Depois de atualizar o código, rode `flutter pub get`.

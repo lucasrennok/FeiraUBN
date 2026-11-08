@@ -6,6 +6,8 @@ import '../../api/api_client.dart';
 import '../../state/session.dart';
 import '../shared/companies_screen.dart';
 import '../shared/widgets.dart';
+import 'map_tab.dart';
+import 'missions_tab.dart';
 
 class ParticipantHome extends StatefulWidget {
   const ParticipantHome({super.key});
@@ -19,8 +21,8 @@ class _ParticipantHomeState extends State<ParticipantHome> {
 
   @override
   Widget build(BuildContext context) {
-    const titles = ['Meu ingresso', 'Empresas', 'Meu perfil'];
-    final pages = [const MyQrTab(), const CompaniesScreen(), const ProfileTab()];
+    const titles = ['Meu ingresso', 'Mapa do evento', 'Missões', 'Empresas', 'Meu perfil'];
+    const pages = [MyQrTab(), EventMapTab(), MissionsTab(), CompaniesScreen(), ProfileTab()];
     return Scaffold(
       appBar: AppBar(title: Text(titles[_tab])),
       body: pages[_tab],
@@ -29,6 +31,8 @@ class _ParticipantHomeState extends State<ParticipantHome> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.qr_code_2), label: 'QR Code'),
+          NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Mapa'),
+          NavigationDestination(icon: Icon(Icons.emoji_events_outlined), label: 'Missões'),
           NavigationDestination(icon: Icon(Icons.business_outlined), label: 'Empresas'),
           NavigationDestination(icon: Icon(Icons.person_outline), label: 'Perfil'),
         ],
@@ -278,6 +282,12 @@ class _ProfileTabState extends State<ProfileTab> {
         const SizedBox(height: 16),
         BusyButton(label: 'Salvar', onPressed: _save),
         const SizedBox(height: 24),
+        OutlinedButton.icon(
+          onPressed: () => showChangePasswordDialog(context),
+          icon: const Icon(Icons.password),
+          label: const Text('Trocar senha'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () => context.read<Session>().logout(),
           icon: const Icon(Icons.logout),

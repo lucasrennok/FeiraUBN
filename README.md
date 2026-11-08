@@ -11,6 +11,17 @@ Sistema **separado** do `fair-monitor` (que continua intacto) com as funcionalid
 | 5 | **LinkedIn** opcional no perfil do participante | Participante |
 | 6 | **Dashboard**: empresas, participantes, faltas, movimento por dia e por hora | Staff |
 
+**Entrega 2:**
+
+| # | Funcionalidade | Onde |
+|---|---|---|
+| 7 | **Mapa do evento**: planta com os estandes, por onde a pessoa já passou e anotações pessoais | Participante (aba Mapa); staff posiciona os estandes |
+| 8 | **Missões (gamificação)**: o staff cadastra (ex.: "visite 5 estandes"); o progresso vem dos QR lidos; prêmio entregue no balcão, uma vez por pessoa | Participante (aba Missões); staff (aba Missões e balcão de prêmios) |
+| 9 | **Funcionários da empresa**: a conta principal cadastra nome, cargo, e-mail, usuário e senha; cada funcionário entra com login próprio e usa a área da empresa | Empresa → Funcionários |
+| 10 | **Sorteios por empresa** entre os interessados; 1 ou mais por vez; quem foi sorteado fica "já premiado" e não entra de novo | Empresa (aba Sorteios) |
+| 11 | **Exportação CSV e Excel com senha** (participantes e interessados), sem credenciais; senha aleatória de 16 caracteres mostrada só no download | Empresa e staff |
+| 12 | **Termo de Aceite** de uso, armazenamento e compartilhamento: obrigatório nos cadastros e pedido no primeiro login (ou quando o texto mudar) | Todas as contas |
+
 ```
  ┌──────────── app Flutter (mobile/) ────────────┐
  │ participante · empresa · staff (um app só,    │
@@ -57,10 +68,13 @@ Logins criados pelo seed (senha `senha12345`):
 
 | E-mail | Papel |
 |---|---|
-| `staff@ubn.dev` | funcionário (portaria, aprovação, painel) |
-| `empresa@ubn.dev` | empresa aprovada |
+| `staff@ubn.dev` | funcionário (portaria, aprovação, missões, painel) |
+| `empresa@ubn.dev` | empresa aprovada (conta principal) |
+| `joao.acme` (usuário) | funcionário da Acme, cadastrado pela empresa |
 | `pendente@ubn.dev` | empresa aguardando aprovação |
 | `ana@ubn.dev` | participante |
+
+No primeiro login de cada conta o app mostra o **Termo de Aceite**. O seed também cria 3 missões e posiciona os 8 estandes no mapa (sem imagem de planta: aparece uma grade; o staff define a imagem em Painel → Mapa do evento).
 
 ```powershell
 # 2) App
@@ -126,16 +140,24 @@ Nada no `fair-monitor` precisa ser alterado.
 
 | Método e rota | Quem | Função |
 |---|---|---|
-| `POST /auth/login` | todos | `{email, password}` → `{token, account}` |
+| `POST /auth/login` | todos | `{login, password}` (e-mail ou usuário) → `{token, account}`; `account.termsAccepted` diz se falta aceitar o termo |
+| `GET /auth/terms` | público | texto e versão do Termo de Aceite |
+| `GET /me/terms` · `POST /me/terms/accept` | logado | ver/aceitar o termo (sem aceite, as demais rotas respondem `403 terms_required`) |
 | `POST /auth/register/participant` | público | cadastro (`cpf` só quando pedido, para vincular ao Sympla) |
 | `POST /auth/register/company` | público | solicitação de empresa (fica `pending`) |
 | `POST /auth/logout` · `GET /me` · `POST /me/password` | logado | sessão e conta |
 | `GET /me/qr` · `POST /me/qr/rotate` | participante | QR de entrada / gerar novo |
 | `PATCH /me/profile` | participante | LinkedIn, telefone, curso, consentimento |
 | `GET /me/activity` | participante | entradas e estandes que leram o QR |
+| `GET /me/stands` · `PUT /me/stands/:companyId` | participante | mapa: estandes, visita confirmada e anotações pessoais |
+| `GET /me/missions` | participante | missões com progresso e prêmio retirado |
+| `GET /event/map` | logado | planta do evento e posição dos estandes |
 | `GET /companies` · `GET /companies/:id` | público | vitrine (só aprovadas) |
 | `POST /company/scans` | empresa aprovada | lê o QR e adiciona à lista de interesse |
-| `GET /company/interests` · `.csv` · `PATCH`/`DELETE /company/interests/:id` | empresa | lista de interesse, exportação, notas |
+| `GET /company/interests` · `PATCH`/`DELETE /company/interests/:id` | empresa | lista de interesse (com "já premiado" e quem leu), notas |
+| `GET`/`POST /company/members` · `PATCH /company/members/:id` · `POST /company/members/:id/password` | conta principal da empresa | funcionários: cadastrar, desativar/reativar, nova senha |
+| `GET`/`POST /company/raffles` | empresa | sorteios (`{title, prize, count}`) e histórico |
+| `POST /company/exports` | empresa | `{format: xlsx\|csv}` → arquivo em base64 + senha (só nesta resposta) |
 | `GET`/`PATCH /company/profile` | empresa | descrição, site, telefone |
 | `GET /staff/companies?status=` | staff | solicitações e empresas |
 | `POST /staff/companies/:id/approve` · `/reject` | staff | aprovar ou recusar (recusa exige motivo) |
@@ -145,6 +167,10 @@ Nada no `fair-monitor` precisa ser alterado.
 | `GET /staff/dashboard` · `/dashboard/hourly?day=` · `/absent?day=` | staff | painel, movimento por hora, quem faltou |
 | `GET /staff/participants?q=` | staff | busca (pessoa sem celular na portaria) |
 | `POST /staff/accounts` | staff | novo funcionário |
+| `GET`/`POST /staff/missions` · `PATCH`/`DELETE /staff/missions/:id` · `GET /staff/missions/:id/completions` | staff | missões e quem concluiu |
+| `POST /staff/rewards/lookup` · `POST /staff/missions/:id/redeem` | staff | balcão de prêmios (pelo QR do participante) |
+| `PUT /staff/event-map` · `PATCH /staff/companies/:id {mapX, mapY}` | staff | imagem da planta e posição dos estandes |
+| `POST /staff/exports` | staff | `{dataset: participants\|interests, format}` → arquivo protegido + senha |
 | `POST /staff/integrations/...` | staff | importações e reenvio ao fair-monitor |
 
 As leituras (`/staff/checkins` e `/company/scans`) são **idempotentes** pelo `clientKey` gerado no celular. O app guarda leituras feitas sem internet e reenvia depois, sem duplicar.
@@ -161,8 +187,11 @@ As leituras (`/staff/checkins` e `/company/scans`) são **idempotentes** pelo `c
 
 ## Limitações conhecidas e próximos passos
 
-- **O app Flutter não foi compilado no ambiente em que foi escrito**, porque não havia acesso ao SDK nem ao pub.dev. Ele foi revisado com cuidado e usa só APIs estáveis dos pacotes. Rode `flutter analyze` e `flutter test` na primeira execução. A API, ao contrário, foi testada de verdade (SQLite, PostgreSQL e fair-monitor real).
+- **O app Flutter não foi compilado no ambiente em que foi escrito** (sem acesso ao pub.dev). Na entrega 2 o código foi verificado com o analisador do Dart contra o código-fonte real do Flutter, com as regras do `flutter_lints` (zero avisos); os pacotes de terceiros foram simulados. Rode `flutter pub get`, `flutter analyze` e `flutter test` na primeira execução. A API foi testada de verdade (SQLite e PostgreSQL).
+- **CSV com senha** vai dentro de um `.zip` AES-256: o descompactador nativo do Windows não abre; use 7-Zip, WinRAR, PeaZip ou Keka. O Excel abre direto, pedindo a senha.
+- **Sorteios:** "já premiado" vale por empresa (cada empresa premia a mesma pessoa no máximo uma vez). Se a regra for "um prêmio por pessoa no evento inteiro", mude o índice único de `raffle_winners` para só `participant_id`.
+- **Termo de Aceite:** o texto em `api/src/legal/terms.js` é um modelo; a organização deve revisá-lo com o jurídico. Ao mudar o texto, troque `TERMS_VERSION` e todos aceitam de novo no próximo acesso.
 - **Sem confirmação de e-mail nem "esqueci a senha".** Recomendado antes da produção. Um staff pode criar a conta de novo, se preciso.
 - **Imagem Docker não foi construída** neste ambiente (sem acesso ao registry). O Dockerfile é padrão Node 22.
 - **Vulnerabilidades do `npm audit`** (`tar`, `@tootallnate/once`): vêm da cadeia de *build* do `sqlite3` e só rodam na instalação. Em produção com Postgres, dá para remover o `sqlite3` das dependências.
-- **Migrações:** a `001` cria o schema a partir dos models. Depois do primeiro deploy, cada mudança vira um arquivo novo em `api/src/db/migrations/` (há um exemplo em `002-example.js.txt`).
+- **Migrações:** a `001` cria o schema a partir dos models; a `002-melhorias-entrega-2.js` adiciona as colunas e tabelas da entrega 2 num banco que já existe (roda sozinha no boot do Docker ou com `npm run db:migrate`). Cada mudança futura vira um arquivo novo em `api/src/db/migrations/`.

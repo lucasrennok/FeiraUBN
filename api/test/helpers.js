@@ -48,21 +48,32 @@ async function makeApp(overrides = {}, deps = {}) {
     const r = agent[method](`/api/v1${path}`);
     return token ? r.set('Authorization', `Bearer ${token}`) : r;
   };
-  async function login(email, password) {
-    const res = await api('post', '/auth/login').send({ email, password });
-    if (res.status !== 200) throw new Error(`login ${email}: ${res.status} ${JSON.stringify(res.body)}`);
-    return res.body.token;
+  // Login "cru": devolve o corpo inteiro (para testar o termo pendente).
+  async function loginRaw(login, password) {
+    const res = await api('post', '/auth/login').send({ login, password });
+    if (res.status !== 200) throw new Error(`login ${login}: ${res.status} ${JSON.stringify(res.body)}`);
+    return res.body;
+  }
+  // Login como o app faz: se o termo estiver pendente, aceita antes de seguir.
+  async function login(id, password) {
+    const body = await loginRaw(id, password);
+    if (!body.account.termsAccepted) {
+      const terms = await api('get', '/auth/terms');
+      const ok = await api('post', '/me/terms/accept', body.token).send({ version: terms.body.terms.version });
+      if (ok.status !== 200) throw new Error(`terms ${id}: ${ok.status} ${JSON.stringify(ok.body)}`);
+    }
+    return body.token;
   }
   async function registerParticipant(data = {}) {
     const n = crypto.randomBytes(4).toString('hex');
     // Senha aleatória por pessoa (sem credencial fixa no código de teste).
-    const body = { name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: crypto.randomBytes(12).toString('base64url'), ...data };
+    const body = { name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: crypto.randomBytes(12).toString('base64url'), acceptTerms: true, ...data };
     const res = await api('post', '/auth/register/participant').send(body);
     if (res.status !== 201) throw new Error(`register: ${res.status} ${JSON.stringify(res.body)}`);
     return { ...res.body, email: body.email };
   }
   const key = () => `k-${crypto.randomUUID()}`;
-  return { app, api, login, registerParticipant, key, fairMonitor, ctx: app.locals.ctx, close: app.locals.close };
+  return { app, api, login, loginRaw, registerParticipant, key, fairMonitor, ctx: app.locals.ctx, close: app.locals.close };
 }
 
 module.exports = { makeApp, fakeFairMonitor, DB_URL };

@@ -1,5 +1,6 @@
 // O que cada rota devolve. Centralizado para nenhum campo sensível (hash de
 // senha, hash de CPF, token do fair-monitor) vazar por acidente.
+const { TERMS_VERSION } = require('../legal/terms');
 
 function publicCompany(c) {
   return {
@@ -10,6 +11,8 @@ function publicCompany(c) {
     location: c.location,
     logoUrl: c.logoUrl,
     tier: c.tier,
+    mapX: c.mapX ?? null,
+    mapY: c.mapY ?? null,
   };
 }
 
@@ -59,9 +62,29 @@ function accountView(a) {
     email: a.email,
     name: a.name,
     status: a.status,
+    username: a.username || null,
+    jobTitle: a.jobTitle || null,
+    companyRole: a.role === 'company' ? a.companyRole || 'owner' : null,
+    termsVersion: a.termsVersion || null,
+    termsAccepted: a.termsVersion === TERMS_VERSION,
     participant: a.role === 'participant' && a.Participant ? participantForSelf(a.Participant) : null,
     company: a.role === 'company' && a.Company ? companyForOwner(a.Company) : null,
   };
 }
 
-module.exports = { publicCompany, companyForOwner, companyForStaff, participantForSelf, accountView };
+/** Funcionário da empresa, visto pela conta principal. */
+function memberView(a) {
+  return {
+    id: a.id,
+    name: a.name,
+    email: a.email,
+    username: a.username || null,
+    jobTitle: a.jobTitle || null,
+    companyRole: a.companyRole || 'owner',
+    status: a.status,
+    termsAccepted: a.termsVersion === TERMS_VERSION,
+    createdAt: a.createdAt,
+  };
+}
+
+module.exports = { memberView, publicCompany, companyForOwner, companyForStaff, participantForSelf, accountView };

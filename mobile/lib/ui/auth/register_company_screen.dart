@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../state/session.dart';
+import '../shared/terms_screen.dart';
 import '../shared/widgets.dart';
 
 /// Validação de CNPJ (dígitos verificadores) — a API valida de novo.
@@ -38,6 +39,7 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
   final _phone = TextEditingController();
   final _website = TextEditingController();
   final _description = TextEditingController();
+  bool _terms = false;
 
   @override
   void dispose() {
@@ -61,6 +63,7 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
         'contactPhone': _opt(_phone),
         'website': _opt(_website),
         'description': _opt(_description),
+        'acceptTerms': _terms,
       });
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
     } catch (e) {
@@ -140,6 +143,7 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
             maxLength: 2000,
             decoration: const InputDecoration(labelText: 'Descrição (aparece para os participantes)', alignLabelWithHint: true),
           ),
+          TermsCheckboxField(onChanged: (v) => _terms = v),
           const SizedBox(height: 12),
           BusyButton(label: 'Enviar solicitação', onPressed: _submit),
         ]),

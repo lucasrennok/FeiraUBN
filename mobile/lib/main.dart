@@ -7,6 +7,7 @@ import 'state/session.dart';
 import 'ui/auth/login_screen.dart';
 import 'ui/company/company_home.dart';
 import 'ui/participant/participant_home.dart';
+import 'ui/shared/terms_screen.dart';
 import 'ui/shared/theme.dart';
 import 'ui/staff/staff_home.dart';
 
@@ -50,6 +51,8 @@ class RootRouter extends StatelessWidget {
     }
     final acc = session.account;
     if (acc == null) return const LoginScreen();
+    // Termo de Aceite: primeiro login (ou texto novo) antes de qualquer tela.
+    if (!acc.termsAccepted) return const TermsGateScreen();
     if (acc.isStaff) return const StaffHome();
     if (acc.isCompany) return acc.companyApproved ? const CompanyHome() : const CompanyPendingScreen();
     return const ParticipantHome();

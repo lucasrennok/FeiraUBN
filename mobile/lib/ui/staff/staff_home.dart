@@ -8,6 +8,7 @@ import '../shared/companies_screen.dart';
 import '../shared/qr_scanner.dart';
 import '../shared/widgets.dart';
 import 'dashboard_tab.dart';
+import 'missions_admin.dart';
 
 class StaffHome extends StatefulWidget {
   const StaffHome({super.key});
@@ -23,8 +24,8 @@ class _StaffHomeState extends State<StaffHome> {
   Widget build(BuildContext context) {
     final queue = context.watch<ScanQueue>();
     final session = context.read<Session>();
-    const titles = ['Entrada', 'Empresas', 'Painel'];
-    final pages = [const _GateTab(), const _RequestsTab(), const DashboardTab()];
+    const titles = ['Entrada', 'Empresas', 'Missões', 'Painel'];
+    const pages = [_GateTab(), _RequestsTab(), MissionsAdminTab(), DashboardTab()];
     return Scaffold(
       appBar: AppBar(
         title: Text(titles[_tab]),
@@ -45,6 +46,7 @@ class _StaffHomeState extends State<StaffHome> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.qr_code_scanner), label: 'Entrada'),
           NavigationDestination(icon: Icon(Icons.how_to_reg_outlined), label: 'Empresas'),
+          NavigationDestination(icon: Icon(Icons.emoji_events_outlined), label: 'Missões'),
           NavigationDestination(icon: Icon(Icons.insights_outlined), label: 'Painel'),
         ],
       ),

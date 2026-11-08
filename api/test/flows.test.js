@@ -15,7 +15,7 @@ async function approvedCompany(name = 'Empresa X', extra = {}) {
   const email = `${name.replace(/\W/g, '').toLowerCase()}${Date.now()}@empresa.dev`;
   const reg = await t.api('post', '/auth/register/company').send({
     companyName: name, cnpj: '11.222.333/0001-81', contactName: 'Recrutadora', email, password: 'empresa123',
-    description: 'Descrição da empresa', ...extra,
+    description: 'Descrição da empresa', acceptTerms: true, ...extra,
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const id = reg.body.account.company.id;
@@ -61,7 +61,7 @@ test('1. QR de entrada: emite, lê na portaria, é idempotente e revogável', as
 
 test('2. empresa: solicita, fica pendente, staff aprova ou recusa', async () => {
   const reg = await t.api('post', '/auth/register/company').send({
-    companyName: 'Startup Pendente', cnpj: '11222333000181', contactName: 'Joana', email: 'joana@startup.dev', password: 'empresa123',
+    companyName: 'Startup Pendente', cnpj: '11222333000181', contactName: 'Joana', email: 'joana@startup.dev', password: 'empresa123', acceptTerms: true,
   });
   assert.equal(reg.status, 201);
   assert.equal(reg.body.account.company.status, 'pending');
@@ -77,7 +77,7 @@ test('2. empresa: solicita, fica pendente, staff aprova ou recusa', async () => 
 
   // CNPJ inválido é recusado.
   const bad = await t.api('post', '/auth/register/company').send({
-    companyName: 'Fake', cnpj: '11222333000182', contactName: 'X', email: 'fake@x.dev', password: 'empresa123',
+    companyName: 'Fake', cnpj: '11222333000182', contactName: 'X', email: 'fake@x.dev', password: 'empresa123', acceptTerms: true,
   });
   assert.equal(bad.status, 400);
 
@@ -125,9 +125,8 @@ test('4 e 5. lista de interesse por QR, com LinkedIn e consentimento', async () 
   assert.equal(list.body.count, 1);
   assert.equal(list.body.interests[0].note, 'Interesse em dados');
 
-  const csv = await t.api('get', '/company/interests.csv', co.token);
-  assert.equal(csv.status, 200);
-  assert.match(csv.text, /bruno-costa/);
+  // O CSV sem senha foi substituído pela exportação protegida (ver features.test.js).
+  assert.equal((await t.api('get', '/company/interests.csv', co.token)).status, 404);
 
   // Outra empresa não vê esta lista.
   const other = await approvedCompany('Outra Ltda');

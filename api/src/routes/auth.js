@@ -3,10 +3,19 @@ const express = require('express');
 const { asyncHandler, parse, HttpError } = require('../middleware/http');
 const { requireAuth } = require('../middleware/auth');
 const { hashPassword, verifyPassword, DUMMY_HASH, cpfHash, safeEqualHex } = require('../security/crypto');
-const { z, email, password, optText, cnpj, website } = require('./validators');
+const { z, email, password, optText, cnpj, website, acceptTerms } = require('./validators');
 const { accountView } = require('./serializers');
+const { TERMS_VERSION, termsView } = require('../legal/terms');
 
-const loginSchema = z.object({ email, password: z.string().min(1).max(200) });
+// `login` aceita e-mail ou usuário (funcionários de empresa). `email` continua
+// aceito por compatibilidade com versões anteriores do app.
+const loginSchema = z
+  .object({
+    login: z.string().trim().toLowerCase().min(1).max(254).optional(),
+    email: z.string().trim().toLowerCase().min(1).max(254).optional(),
+    password: z.string().min(1).max(200),
+  })
+  .refine((b) => b.login || b.email, { message: 'informe e-mail ou usuário', path: ['login'] });
 
 const participantSchema = z.object({
   name: z.string().trim().min(2).max(200),
@@ -20,6 +29,8 @@ const participantSchema = z.object({
   cpf: optText(20),
   // Consentimento explícito para as empresas receberem o contato. Ausente = não.
   shareContact: z.boolean().optional(),
+  // Termo de Aceite de uso, armazenamento e compartilhamento (obrigatório).
+  acceptTerms,
 });
 
 const companySchema = z.object({
@@ -31,7 +42,15 @@ const companySchema = z.object({
   contactPhone: optText(40),
   website,
   description: optText(2000),
+  acceptTerms,
 });
+
+/** Grava o aceite do termo na conta e o registro de prova. */
+async function recordTerms(models, account, context, transaction) {
+  const now = new Date();
+  await account.update({ termsVersion: TERMS_VERSION, termsAcceptedAt: now }, { transaction });
+  await models.TermsAcceptance.create({ accountId: account.id, version: TERMS_VERSION, acceptedAt: now, context }, { transaction });
+}
 
 function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) {
   const router = express.Router();
@@ -39,16 +58,23 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
 
   const loadAccount = (id) => Account.findByPk(id, { include: [Participant, Company] });
 
+  // Texto do termo, para ler antes de se cadastrar (público).
+  router.get('/terms', (req, res) => res.json({ terms: termsView() }));
+
   router.post(
     '/login',
     limiter,
     asyncHandler(async (req, res) => {
       const body = parse(loginSchema, req.body);
-      const account = await Account.findOne({ where: { email: body.email } });
+      const id = body.login || body.email;
+      const where = id.includes('@') ? { email: id } : { username: id };
+      const account = await Account.findOne({ where });
       // Mesmo custo com ou sem conta, e mesma resposta: não revela e-mails.
       const ok = verifyPassword(body.password, account ? account.passwordHash : DUMMY_HASH);
       if (!account || !ok) throw new HttpError(401, 'invalid_credentials', 'E-mail ou senha incorretos');
       if (account.status === 'disabled') throw new HttpError(403, 'account_disabled', 'Conta desativada');
+      // A conta pode precisar aceitar o termo (account.termsAccepted = false):
+      // o app mostra o termo antes de qualquer outra tela.
       const session = await sessions.create(account);
       res.json({ token: session.token, expiresAt: session.expiresAt, account: accountView(await loadAccount(account.id)) });
     })
@@ -109,6 +135,7 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
           { role: 'participant', email: body.email, name: participant.name, passwordHash: hashPassword(body.password), participantId: participant.id },
           { transaction }
         );
+        await recordTerms(models, created, 'register', transaction);
         await qr.issue(participant.id, { transaction });
         return created;
       });
@@ -145,10 +172,15 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
           },
           { transaction }
         );
-        return Account.create(
-          { role: 'company', email: body.email, name: body.contactName, passwordHash: hashPassword(body.password), companyId: company.id },
+        const owner = await Account.create(
+          {
+            role: 'company', companyRole: 'owner', email: body.email, name: body.contactName,
+            passwordHash: hashPassword(body.password), companyId: company.id,
+          },
           { transaction }
         );
+        await recordTerms(models, owner, 'register', transaction);
+        return owner;
       });
       const session = await sessions.create(account);
       res.status(201).json({ token: session.token, expiresAt: session.expiresAt, account: accountView(await loadAccount(account.id)) });
@@ -167,4 +199,4 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
   return router;
 }
 
-module.exports = { createAuthRouter };
+module.exports = { createAuthRouter, recordTerms };

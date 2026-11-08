@@ -13,18 +13,24 @@ const { qrService } = require('./services/qr');
 const { scanService } = require('./services/scans');
 const { dashboardService } = require('./services/dashboard');
 const { rosterService } = require('./services/roster');
+const { missionService, missionView } = require('./services/missions');
+const { raffleService } = require('./services/raffles');
+const { exportService } = require('./services/exports');
+const { eventMapService } = require('./services/eventMap');
 const { fairMonitorClient } = require('./integrations/fairMonitor');
 const { hashPassword } = require('./security/crypto');
 const { createAuthRouter } = require('./routes/auth');
 const { createMeRouter } = require('./routes/me');
 const { createCompaniesRouter, createCompanyAreaRouter } = require('./routes/company');
 const { createStaffRouter } = require('./routes/staff');
+const { createEventRouter } = require('./routes/event');
 
 async function bootstrapStaff({ models, config }) {
   const { email, password, name } = config.bootstrapStaff;
   if (!email || !password) return null;
   const hasStaff = await models.Account.count({ where: { role: 'staff' } });
   if (hasStaff) return null;
+  // O primeiro staff também aceita o termo no primeiro login, como todo mundo.
   return models.Account.create({ role: 'staff', email: email.toLowerCase(), name, passwordHash: hashPassword(password) });
 }
 
@@ -43,6 +49,10 @@ async function createApp(overrides = {}, deps = {}) {
   const scans = scanService({ models, config, qr, fairMonitor });
   const roster = rosterService({ models, config, sequelize, fairMonitor });
   const dashboard = dashboardService({ models, config, roster });
+  const missions = missionService({ models, sequelize });
+  const raffles = raffleService({ models, sequelize });
+  const exportsSvc = exportService({ models, config });
+  const eventMap = eventMapService({ models });
 
   const app = express();
   if (config.trustProxy) app.set('trust proxy', Number(config.trustProxy) || config.trustProxy);
@@ -69,7 +79,13 @@ async function createApp(overrides = {}, deps = {}) {
   // Leitores de QR na portaria fazem muitas leituras seguidas: limite alto.
   const scanLimiter = rateLimit({ ...limiterOpts, windowMs: 60_000, limit: 240, message: { error: 'too_many_requests' } });
 
-  const ctx = { models, sequelize, config, sessions, qr, scans, dashboard, roster, limiter: authLimiter, scanLimiter };
+  // Exportações geram arquivos inteiros com dados pessoais: limite baixo.
+  const exportLimiter = rateLimit({ ...limiterOpts, windowMs: 10 * 60_000, limit: 20, message: { error: 'too_many_requests', message: 'Muitas exportações seguidas. Aguarde alguns minutos.' } });
+
+  const ctx = {
+    models, sequelize, config, sessions, qr, scans, dashboard, roster, missions, missionView, raffles, exportsSvc, eventMap,
+    limiter: authLimiter, scanLimiter, exportLimiter,
+  };
 
   app.get('/health', async (req, res) => {
     await sequelize.authenticate();
@@ -82,6 +98,7 @@ async function createApp(overrides = {}, deps = {}) {
   api.use('/companies', createCompaniesRouter(ctx));
   api.use('/company', createCompanyAreaRouter(ctx));
   api.use('/staff', createStaffRouter(ctx));
+  api.use('/event', createEventRouter(ctx));
   api.use((req, res, next) => next(new HttpError(404, 'not_found', 'Rota não encontrada')));
   app.use('/api/v1', api);
   app.use(errorHandler);

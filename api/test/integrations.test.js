@@ -41,7 +41,7 @@ test('importa inscritos e estandes do banco do fair-monitor; participante reivin
   assert.deepEqual(vitrine.body.companies.map((c) => c.name), ['Ambev', 'DHL']);
 
   // Mesmo e-mail da inscrição: sem CPF pede o CPF; CPF errado recusa; certo vincula.
-  const base = { name: 'Maria', email: 'maria@sympla.dev', password: 'senha12345' };
+  const base = { name: 'Maria', email: 'maria@sympla.dev', password: 'senha12345', acceptTerms: true };
   const noCpf = await t.api('post', '/auth/register/participant').send(base);
   assert.equal(noCpf.status, 409);
   assert.equal(noCpf.body.error, 'roster_claim_requires_cpf');

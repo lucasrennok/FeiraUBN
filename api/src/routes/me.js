@@ -1,28 +1,57 @@
 // Área do participante (e GET /me para qualquer papel).
 const express = require('express');
 const { asyncHandler, parse, HttpError } = require('../middleware/http');
-const { requireAuth } = require('../middleware/auth');
-const { z, optText, linkedinUrl, password } = require('./validators');
+const { requireAuth, requireSession } = require('../middleware/auth');
+const { TERMS_VERSION, termsView } = require('../legal/terms');
+const { recordTerms } = require('./auth');
+const { z, patchText, linkedinUrl, password } = require('./validators');
 const { verifyPassword, hashPassword } = require('../security/crypto');
 const { accountView, publicCompany } = require('./serializers');
 
 const profileSchema = z.object({
-  phone: optText(40),
-  university: optText(200),
-  course: optText(200),
+  phone: patchText(40),
+  university: patchText(200),
+  course: patchText(200),
   linkedinUrl: linkedinUrl.optional().nullable(),
   shareContact: z.boolean().optional(),
 });
 
-function createMeRouter({ models, sessions, qr }) {
+const standSchema = z.object({
+  note: patchText(1000),
+  visited: z.boolean().optional(),
+  wantToVisit: z.boolean().optional(),
+});
+
+function createMeRouter({ models, sessions, qr, missions, eventMap }) {
   const router = express.Router();
-  const { Account, Participant, Company, Checkin, Interest } = models;
+  const { Account, Participant, Company, Checkin, Interest, StandNote } = models;
 
   // Qualquer conta: quem sou eu (e, para empresa, se já foi aprovada).
+  // Não exige o termo: é com esta resposta que o app sabe que precisa pedi-lo.
   router.get(
     '/',
-    requireAuth(sessions),
+    requireSession(sessions),
     asyncHandler(async (req, res) => {
+      const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });
+      res.json({ account: accountView(account) });
+    })
+  );
+
+  // ── Termo de Aceite (primeiro login, ou quando o texto mudar de versão) ──
+  router.get('/terms', requireSession(sessions), (req, res) => {
+    res.json({ terms: termsView(), acceptedVersion: req.account.termsVersion || null, acceptedAt: req.account.termsAcceptedAt || null });
+  });
+
+  router.post(
+    '/terms/accept',
+    requireSession(sessions),
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ version: z.string().min(1).max(20) }), req.body);
+      // O app manda a versão que mostrou: se o texto mudou nesse meio-tempo, recusa.
+      if (body.version !== TERMS_VERSION) {
+        throw new HttpError(409, 'terms_outdated', 'O termo foi atualizado. Leia a versão nova para aceitar.', { terms: termsView() });
+      }
+      if (req.account.termsVersion !== TERMS_VERSION) await recordTerms(models, req.account, 'login');
       const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });
       res.json({ account: accountView(account) });
     })
@@ -30,7 +59,7 @@ function createMeRouter({ models, sessions, qr }) {
 
   router.post(
     '/password',
-    requireAuth(sessions),
+    requireSession(sessions),
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ currentPassword: z.string().min(1), newPassword: password }), req.body);
       if (!verifyPassword(body.currentPassword, req.account.passwordHash)) {
@@ -95,6 +124,64 @@ function createMeRouter({ models, sessions, qr }) {
         checkins: checkins.map((c) => ({ day: c.day, checkedInAt: c.checkedInAt })),
         companies: interests.map((i) => ({ capturedAt: i.capturedAt, company: i.Company ? publicCompany(i.Company) : null })),
       });
+    })
+  );
+
+  // ── Mapa do evento: estandes, por onde passei e minhas anotações ────────
+  router.get(
+    '/stands',
+    onlyParticipant,
+    asyncHandler(async (req, res) => {
+      const participantId = req.account.participantId;
+      const [map, interests, notes] = await Promise.all([
+        eventMap.get(),
+        Interest.findAll({ where: { participantId }, attributes: ['companyId', 'capturedAt'], raw: true }),
+        StandNote.findAll({ where: { participantId }, raw: true }),
+      ]);
+      const scanned = new Map(interests.map((i) => [i.companyId, i.capturedAt]));
+      const mine = new Map(notes.map((n) => [n.companyId, n]));
+      res.json({
+        imageUrl: map.imageUrl,
+        stands: map.stands.map((c) => {
+          const n = mine.get(c.id);
+          return {
+            company: c,
+            // Visita confirmada: a empresa leu o QR no estande.
+            scannedAt: scanned.get(c.id) || null,
+            // Anotações da própria pessoa.
+            markedVisited: n ? Boolean(n.visited) : false,
+            wantToVisit: n ? Boolean(n.wantToVisit) : false,
+            note: n ? n.note : null,
+          };
+        }),
+      });
+    })
+  );
+
+  router.put(
+    '/stands/:companyId',
+    onlyParticipant,
+    asyncHandler(async (req, res) => {
+      const body = parse(standSchema, req.body);
+      const company = await Company.findOne({ where: { id: Number(req.params.companyId) || 0, status: 'approved' } });
+      if (!company) throw new HttpError(404, 'not_found', 'Estande não encontrado');
+      const [row] = await StandNote.findOrCreate({
+        where: { participantId: req.account.participantId, companyId: company.id },
+        defaults: { visited: false, wantToVisit: false },
+      });
+      const patch = {};
+      for (const k of ['note', 'visited', 'wantToVisit']) if (body[k] !== undefined) patch[k] = body[k];
+      await row.update(patch);
+      res.json({ companyId: company.id, note: row.note, markedVisited: row.visited, wantToVisit: row.wantToVisit });
+    })
+  );
+
+  // ── Missões (gamificação) ───────────────────────────────────────────────
+  router.get(
+    '/missions',
+    onlyParticipant,
+    asyncHandler(async (req, res) => {
+      res.json({ missions: await missions.forParticipant(req.account.participantId) });
     })
   );
 

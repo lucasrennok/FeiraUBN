@@ -3,6 +3,7 @@
 const { Op } = require('sequelize');
 const { randomToken, sha256 } = require('../security/crypto');
 const { HttpError } = require('./http');
+const { TERMS_VERSION } = require('../legal/terms');
 
 function sessionService({ models, config }) {
   const { Session, Account, Participant, Company } = models;
@@ -44,8 +45,25 @@ function bearer(req) {
   return m ? m[1] : null;
 }
 
-/** Exige sessão válida e conta ativa. Opcionalmente restringe papéis. */
+function termsAccepted(account) {
+  return account.termsVersion === TERMS_VERSION;
+}
+
+/**
+ * Exige sessão válida e conta ativa. Opcionalmente restringe papéis.
+ * Também exige o Termo de Aceite na versão atual: sem ele, só GET /me, o aceite
+ * do termo, a troca de senha e o logout funcionam (rotas com requireSession).
+ */
 function requireAuth(sessions, ...roles) {
+  return authMiddleware(sessions, roles, true);
+}
+
+/** Igual a requireAuth, mas não exige o termo (rotas usadas para aceitá-lo). */
+function requireSession(sessions, ...roles) {
+  return authMiddleware(sessions, roles, false);
+}
+
+function authMiddleware(sessions, roles, needTerms) {
   return async (req, res, next) => {
     try {
       const token = bearer(req);
@@ -58,6 +76,9 @@ function requireAuth(sessions, ...roles) {
       if (roles.includes('company') && account.role === 'company' && (!account.Company || account.Company.status !== 'approved')) {
         throw new HttpError(403, 'company_not_approved', 'A empresa ainda não foi aprovada pela organização');
       }
+      if (needTerms && !termsAccepted(account)) {
+        throw new HttpError(403, 'terms_required', 'Aceite o Termo de uso e compartilhamento de dados para continuar');
+      }
       req.account = account;
       req.sessionToken = token;
       next();
@@ -67,4 +88,12 @@ function requireAuth(sessions, ...roles) {
   };
 }
 
-module.exports = { sessionService, requireAuth, bearer };
+/** Só a conta principal da empresa (não os funcionários cadastrados por ela). */
+function requireCompanyOwner(req, res, next) {
+  if (req.account.role !== 'company' || req.account.companyRole === 'member') {
+    return next(new HttpError(403, 'owner_only', 'Só a conta principal da empresa pode fazer isso'));
+  }
+  return next();
+}
+
+module.exports = { sessionService, requireAuth, requireSession, requireCompanyOwner, termsAccepted, bearer };

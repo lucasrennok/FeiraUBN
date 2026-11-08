@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../api/api_client.dart';
 import '../../state/session.dart';
+import '../shared/terms_screen.dart';
 import '../shared/widgets.dart';
 
 class RegisterParticipantScreen extends StatefulWidget {
@@ -26,6 +27,8 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
   bool _askCpf = false;
   // Consentimento opt-in: começa desmarcado e a conta é criada com ou sem ele.
   bool _share = false;
+  // Termo de Aceite: obrigatório para criar a conta.
+  bool _terms = false;
 
   @override
   void dispose() {
@@ -49,6 +52,7 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
         'university': _opt(_university),
         'course': _opt(_course),
         'shareContact': _share,
+        'acceptTerms': _terms,
         if (_askCpf) 'cpf': _opt(_cpf),
       });
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
@@ -123,6 +127,7 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
             subtitle: const Text('Opcional. Se marcar, a empresa que ler seu QR no estande recebe seu e-mail, '
                 'telefone e LinkedIn. Se não marcar, ela vê só seu nome e curso. Você pode mudar isso no perfil.'),
           ),
+          TermsCheckboxField(onChanged: (v) => _terms = v),
           const SizedBox(height: 12),
           BusyButton(label: 'Criar conta', onPressed: _submit),
         ]),

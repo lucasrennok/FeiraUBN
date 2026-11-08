@@ -9,7 +9,10 @@
 //   empresa@ubn.dev  / senha12345   (empresa aprovada "Acme Tecnologia")
 //   pendente@ubn.dev / senha12345   (empresa aguardando aprovação)
 //   ana@ubn.dev      / senha12345   (participante)
-//   + 120 participantes fictícios, 8 empresas, 2 dias de evento, entradas e leituras.
+//   joao.acme        / senha12345   (funcionário da Acme; entra com o usuário)
+//   + 120 participantes fictícios, 8 empresas posicionadas no mapa, 3 missões,
+//     2 dias de evento, entradas e leituras.
+// Nenhuma conta vem com o Termo de Aceite aceito: o app pede no primeiro login.
 const crypto = require('node:crypto');
 const { loadConfig } = require('../src/config');
 const { connect } = require('../src/db');
@@ -40,7 +43,7 @@ const pick = (a) => a[Math.floor(random() * a.length)];
   const config = loadConfig();
   const { sequelize, models } = await connect(config);
   await runMigrations(sequelize);
-  const { Account, Participant, Company, EventDay, Checkin, Interest } = models;
+  const { Account, Participant, Company, EventDay, Checkin, Interest, Mission } = models;
   if (await Account.findOne({ where: { email: 'staff@ubn.dev' } })) {
     console.log('seed:dev já foi aplicado neste banco (staff@ubn.dev existe).');
     return sequelize.close();
@@ -51,12 +54,27 @@ const pick = (a) => a[Math.floor(random() * a.length)];
   const staff = await Account.create({ role: 'staff', email: 'staff@ubn.dev', name: 'Equipe UBN', passwordHash: pw });
 
   const companies = [];
-  for (const [name, tier, description, location] of COMPANIES) {
-    companies.push(await Company.create({ name, tier, description, location, website: 'https://example.com', status: 'approved', reviewedAt: new Date(), reviewedById: staff.id }));
+  for (const [i, [name, tier, description, location]] of COMPANIES.entries()) {
+    // Posição no mapa: 3 pavilhões (colunas) com os estandes empilhados.
+    const col = Math.floor(i / 3);
+    const row = i % 3;
+    companies.push(await Company.create({
+      name, tier, description, location, website: 'https://example.com', status: 'approved', reviewedAt: new Date(), reviewedById: staff.id,
+      mapX: 0.2 + col * 0.3, mapY: 0.25 + row * 0.25,
+    }));
   }
-  await Account.create({ role: 'company', email: 'empresa@ubn.dev', name: 'Recrutadora Acme', passwordHash: pw, companyId: companies[0].id });
+  await Account.create({ role: 'company', companyRole: 'owner', email: 'empresa@ubn.dev', name: 'Recrutadora Acme', passwordHash: pw, companyId: companies[0].id });
+  await Account.create({
+    role: 'company', companyRole: 'member', email: 'joao@acme.dev', username: 'joao.acme', name: 'João Acme', jobTitle: 'Analista de RH',
+    passwordHash: pw, companyId: companies[0].id,
+  });
+  await Mission.bulkCreate([
+    { title: 'Explorador da feira', description: 'Passe em 5 estandes diferentes e peça para lerem seu QR Code.', type: 'stands_visited', target: 5, reward: 'Caneca UBN', sortOrder: 1 },
+    { title: 'Rota Master', description: 'Visite os estandes das empresas Master.', type: 'specific_stands', target: 2, companyIds: JSON.stringify([companies[0].id, companies[1].id]), reward: 'Camiseta UBN', sortOrder: 2 },
+    { title: 'Presença total', description: 'Entre no evento nos dois dias.', type: 'checkin_days', target: 2, reward: 'Certificado de participação', sortOrder: 3 },
+  ]);
   const pending = await Company.create({ name: 'Startup Nova', cnpj: '11222333000181', contactName: 'Paulo Nova', contactEmail: 'pendente@ubn.dev', description: 'Startup de IA.', status: 'pending' });
-  await Account.create({ role: 'company', email: 'pendente@ubn.dev', name: 'Paulo Nova', passwordHash: pw, companyId: pending.id });
+  await Account.create({ role: 'company', companyRole: 'owner', email: 'pendente@ubn.dev', name: 'Paulo Nova', passwordHash: pw, companyId: pending.id });
 
   const ana = await Participant.create({ name: 'Ana Teste', email: 'ana@ubn.dev', university: 'PUC-Campinas', course: 'Cibersegurança', linkedinUrl: 'https://www.linkedin.com/in/ana-teste', source: 'app' });
   await Account.create({ role: 'participant', email: 'ana@ubn.dev', name: ana.name, passwordHash: pw, participantId: ana.id });
@@ -100,6 +118,6 @@ const pick = (a) => a[Math.floor(random() * a.length)];
     }
   }
   console.log(`seed:dev ok — ${people.length} participantes, ${companies.length + 1} empresas, ${checkins} entradas, ${interests} leituras de interesse`);
-  console.log('logins (senha: senha12345): staff@ubn.dev | empresa@ubn.dev | pendente@ubn.dev | ana@ubn.dev');
+  console.log('logins (senha: senha12345): staff@ubn.dev | empresa@ubn.dev | joao.acme | pendente@ubn.dev | ana@ubn.dev');
   await sequelize.close();
 })().catch((err) => { console.error(err); process.exit(1); });

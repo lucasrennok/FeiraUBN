@@ -57,9 +57,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(labelText: 'E-mail', prefixIcon: Icon(Icons.email_outlined)),
-                    validator: (v) => (v == null || !v.contains('@')) ? 'Informe um e-mail válido' : null,
+                    autocorrect: false,
+                    autofillHints: const [AutofillHints.username],
+                    decoration: const InputDecoration(
+                      labelText: 'E-mail ou usuário',
+                      helperText: 'Funcionários de empresa podem entrar com o usuário',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                    validator: (v) => (v == null || v.trim().length < 3) ? 'Informe seu e-mail ou usuário' : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(

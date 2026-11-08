@@ -91,8 +91,9 @@ class ApiClient {
   }
 
   // ── Autenticação ─────────────────────────────────────────────────────────
-  Future<(String, Account)> login(String email, String password) async {
-    final j = await _send('POST', '/auth/login', body: {'email': email, 'password': password});
+  /// `login` = e-mail ou usuário (funcionários de empresa entram com usuário).
+  Future<(String, Account)> login(String login, String password) async {
+    final j = await _send('POST', '/auth/login', body: {'login': login, 'password': password});
     return (j['token'] as String, Account.fromJson(j['account']));
   }
 
@@ -110,6 +111,18 @@ class ApiClient {
 
   Future<Account> me() async => Account.fromJson((await _send('GET', '/me'))['account']);
 
+  // ── Termo de Aceite ──────────────────────────────────────────────────────
+  Future<Terms> terms() async => Terms.fromJson((await _send('GET', '/auth/terms'))['terms']);
+
+  Future<Account> acceptTerms(String version) async =>
+      Account.fromJson((await _send('POST', '/me/terms/accept', body: {'version': version}))['account']);
+
+  Future<void> changePassword(String current, String next) async {
+    final j = await _send('POST', '/me/password', body: {'currentPassword': current, 'newPassword': next});
+    // A troca derruba as outras sessões e devolve um token novo para este aparelho.
+    token = j['token'] as String;
+  }
+
   // ── Participante ─────────────────────────────────────────────────────────
   Future<String> myQr() async => (await _send('GET', '/me/qr'))['qr'] as String;
   Future<String> rotateQr() async => (await _send('POST', '/me/qr/rotate'))['qr'] as String;
@@ -118,6 +131,36 @@ class ApiClient {
       Account.fromJson((await _send('PATCH', '/me/profile', body: data))['account']);
 
   Future<Map<String, dynamic>> myActivity() async => (await _send('GET', '/me/activity')) as Map<String, dynamic>;
+
+  // ── Mapa e missões do participante ───────────────────────────────────────
+  Future<EventMapData> myStands() async {
+    final j = await _send('GET', '/me/stands');
+    return EventMapData(
+      imageUrl: j['imageUrl'] as String?,
+      stands: (j['stands'] as List).map((s) => StandInfo.fromJson(s as Map<String, dynamic>)).toList(),
+    );
+  }
+
+  Future<void> saveStandNote(int companyId, {String? note, bool? visited, bool? wantToVisit}) =>
+      _send('PUT', '/me/stands/$companyId', body: {
+        if (note != null) 'note': note,
+        if (visited != null) 'visited': visited,
+        if (wantToVisit != null) 'wantToVisit': wantToVisit,
+      });
+
+  Future<List<Mission>> myMissions() async {
+    final j = await _send('GET', '/me/missions');
+    return (j['missions'] as List).map((m) => Mission.fromJson(m as Map<String, dynamic>)).toList();
+  }
+
+  /// Planta do evento (qualquer conta): imagem e estandes com posição.
+  Future<EventMapData> eventMap() async {
+    final j = await _send('GET', '/event/map');
+    return EventMapData(
+      imageUrl: j['imageUrl'] as String?,
+      stands: (j['stands'] as List).map((c) => StandInfo(company: Company.fromJson(c as Map<String, dynamic>))).toList(),
+    );
+  }
 
   // ── Vitrine ──────────────────────────────────────────────────────────────
   Future<List<Company>> companies({String? q}) async {
@@ -142,6 +185,44 @@ class ApiClient {
   Future<Company> updateCompanyProfile(Map<String, dynamic> data) async =>
       Company.fromJson((await _send('PATCH', '/company/profile', body: data))['company']);
 
+  // Funcionários (só a conta principal).
+  Future<List<Member>> members() async {
+    final j = await _send('GET', '/company/members');
+    return (j['members'] as List).map((m) => Member.fromJson(m as Map<String, dynamic>)).toList();
+  }
+
+  Future<Member> createMember(Map<String, dynamic> data) async =>
+      Member.fromJson((await _send('POST', '/company/members', body: data))['member']);
+
+  Future<Member> updateMember(int id, Map<String, dynamic> data) async =>
+      Member.fromJson((await _send('PATCH', '/company/members/$id', body: data))['member']);
+
+  Future<void> resetMemberPassword(int id, String password) =>
+      _send('POST', '/company/members/$id/password', body: {'password': password});
+
+  // Sorteios.
+  Future<RaffleBoard> raffles() async => RaffleBoard.fromJson(await _send('GET', '/company/raffles'));
+
+  Future<Raffle> drawRaffle({required String title, String? prize, required int count}) async {
+    final j = await _send('POST', '/company/raffles', body: {'title': title, 'prize': prize, 'count': count});
+    return Raffle.fromJson(j['raffle'] as Map<String, dynamic>);
+  }
+
+  // Exportação protegida por senha. `format`: xlsx | csv.
+  Future<ExportFile> exportCompanyInterests(String format) async =>
+      _exportFile(await _send('POST', '/company/exports', body: {'format': format}));
+
+  Future<ExportFile> exportStaff(String dataset, String format) async =>
+      _exportFile(await _send('POST', '/staff/exports', body: {'dataset': dataset, 'format': format}));
+
+  ExportFile _exportFile(dynamic j) => ExportFile(
+        fileName: j['fileName'] as String,
+        mimeType: j['mimeType'] as String,
+        rows: (j['rows'] as num).toInt(),
+        password: j['password'] as String,
+        bytes: base64Decode(j['data'] as String),
+      );
+
   // ── Staff ────────────────────────────────────────────────────────────────
   Future<ScanResult> staffCheckin(Map<String, dynamic> data) async =>
       ScanResult.fromJson(await _send('POST', '/staff/checkins', body: data));
@@ -155,6 +236,35 @@ class ApiClient {
   Future<void> rejectCompany(int id, String note) => _send('POST', '/staff/companies/$id/reject', body: {'note': note});
 
   Future<Dashboard> dashboard() async => Dashboard.fromJson(await _send('GET', '/staff/dashboard'));
+
+  // Missões (staff).
+  Future<List<Mission>> staffMissions() async {
+    final j = await _send('GET', '/staff/missions');
+    return (j['missions'] as List).map((m) => Mission.fromJson(m as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> saveMission(int? id, Map<String, dynamic> data) =>
+      id == null ? _send('POST', '/staff/missions', body: data) : _send('PATCH', '/staff/missions/$id', body: data);
+
+  Future<void> deleteMission(int id) => _send('DELETE', '/staff/missions/$id');
+
+  Future<List<MissionCompletion>> missionCompletions(int id) async {
+    final j = await _send('GET', '/staff/missions/$id/completions');
+    return (j['completions'] as List).map((c) => MissionCompletion.fromJson(c as Map<String, dynamic>)).toList();
+  }
+
+  Future<RewardLookup> rewardLookup(String qr) async =>
+      RewardLookup.fromJson(await _send('POST', '/staff/rewards/lookup', body: {'qr': qr}));
+
+  /// Entrega o prêmio. Devolve `redeemed` ou `already_redeemed`.
+  Future<String> redeemMission(int missionId, String qr) async =>
+      (await _send('POST', '/staff/missions/$missionId/redeem', body: {'qr': qr}))['result'] as String;
+
+  // Mapa (staff).
+  Future<void> setEventMapImage(String? url) => _send('PUT', '/staff/event-map', body: {'imageUrl': url ?? ''});
+
+  Future<void> setStandPosition(int companyId, double? x, double? y) =>
+      _send('PATCH', '/staff/companies/$companyId', body: {'mapX': x, 'mapY': y});
 
   Future<List<Participant>> absent({String? day}) async {
     final j = await _send('GET', '/staff/absent', query: {if (day != null) 'day': day, 'limit': '500'});

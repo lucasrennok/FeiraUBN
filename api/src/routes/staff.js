@@ -7,10 +7,31 @@ const { requireAuth } = require('../middleware/auth');
 const { hashPassword } = require('../security/crypto');
 const { z, email, password, optText, website, qrText, clientKey, isoDate, day, cnpj } = require('./validators');
 const { companyForStaff } = require('./serializers');
+const { MISSION_TYPES } = require('../models');
+const { FORMATS } = require('../services/exports');
 
-function createStaffRouter({ models, sequelize, sessions, scans, dashboard, roster, scanLimiter }) {
+const missionBase = {
+  title: z.string().trim().min(2).max(120),
+  description: optText(1000),
+  type: z.enum(MISSION_TYPES),
+  target: z.number().int().min(1).max(500).optional(),
+  companyIds: z.array(z.number().int().positive()).max(200).optional(),
+  reward: optText(200),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+};
+
+const httpsUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((v) => v === '' || /^https:\/\/[^\s]+$/i.test(v), { message: 'use um link https://' })
+  .nullable()
+  .transform((v) => (v ? v : null));
+
+function createStaffRouter({ models, sequelize, sessions, scans, dashboard, roster, scanLimiter, qr, missions, missionView, eventMap, exportsSvc, exportLimiter }) {
   const router = express.Router();
-  const { Company, Account, Participant, EventDay, Interest } = models;
+  const { Company, Account, Participant, EventDay, Interest, Mission } = models;
   router.use(requireAuth(sessions, 'staff'));
 
   // ── Empresas e solicitações (funcionalidade 2) ───────────────────────────
@@ -29,10 +50,16 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     if (!company) throw new HttpError(404, 'not_found', 'Empresa não encontrada');
     await sequelize.transaction(async (transaction) => {
       await company.update({ status, reviewNote: note || null, reviewedAt: new Date(), reviewedById: req.account.id }, { transaction });
-      await Account.update(
-        { status: status === 'rejected' ? 'disabled' : 'active' },
-        { where: { companyId: company.id }, transaction }
-      );
+      if (status === 'rejected') {
+        await Account.update({ status: 'disabled' }, { where: { companyId: company.id }, transaction });
+      } else {
+        // Reativa só a conta principal. Funcionários desativados pela empresa
+        // continuam como estão (a conta principal decide quem volta).
+        await Account.update(
+          { status: 'active' },
+          { where: { companyId: company.id, [Op.or]: [{ companyRole: 'owner' }, { companyRole: null }] }, transaction }
+        );
+      }
     });
     if (status === 'rejected') {
       const accounts = await Account.findAll({ where: { companyId: company.id } });
@@ -68,6 +95,9 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     // Token do estande no fair-monitor: liga as leituras desta empresa às
     // visitas de lá. Está na planilha estandes-tokens.csv do fair-monitor.
     fairMonitorToken: z.string().regex(/^[a-f0-9]{16,64}$/i).optional().nullable(),
+    // Posição do estande no mapa (fração da imagem, de 0 a 1).
+    mapX: z.number().min(0).max(1).optional().nullable(),
+    mapY: z.number().min(0).max(1).optional().nullable(),
   });
 
   // Staff cria uma empresa já aprovada (ex.: patrocinador confirmado).
@@ -101,7 +131,7 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
       if (!company) throw new HttpError(404, 'not_found', 'Empresa não encontrada');
       if (await Account.findOne({ where: { email: body.email } })) throw new HttpError(409, 'email_in_use', 'E-mail já usado');
       const a = await Account.create({
-        role: 'company', email: body.email, name: body.name, passwordHash: hashPassword(body.password), companyId: company.id,
+        role: 'company', companyRole: 'owner', email: body.email, name: body.name, passwordHash: hashPassword(body.password), companyId: company.id,
         status: company.status === 'rejected' ? 'disabled' : 'active',
       });
       res.status(201).json({ account: { id: a.id, email: a.email, role: a.role } });
@@ -198,6 +228,124 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
         order: [['name', 'ASC']],
       });
       res.json({ participants: rows });
+    })
+  );
+
+  // ── Mapa do evento ──────────────────────────────────────────────────────
+  // Imagem da planta (link https). A posição de cada estande vai em
+  // PATCH /staff/companies/:id { mapX, mapY }.
+  router.put(
+    '/event-map',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ imageUrl: httpsUrl }), req.body);
+      res.json(await eventMap.setImage(body.imageUrl));
+    })
+  );
+
+  // ── Missões (gamificação) ───────────────────────────────────────────────
+  function missionData(body, current) {
+    const type = body.type || (current && current.type);
+    const data = { ...body };
+    if (type === 'specific_stands') {
+      const ids = body.companyIds !== undefined ? body.companyIds : current ? JSON.parse(current.companyIds || '[]') : [];
+      if (!ids.length) throw new HttpError(400, 'validation_error', 'Escolha pelo menos um estande', { fields: [{ path: 'companyIds', message: 'obrigatório' }] });
+      data.companyIds = JSON.stringify([...new Set(ids)]);
+      data.target = new Set(ids).size;
+    } else {
+      if (body.companyIds !== undefined || (body.type && body.type !== 'specific_stands')) data.companyIds = null;
+      if (!current && !body.target) throw new HttpError(400, 'validation_error', 'Informe a meta', { fields: [{ path: 'target', message: 'obrigatório' }] });
+    }
+    return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
+  }
+
+  async function checkCompanies(ids) {
+    if (!ids || !ids.length) return;
+    const n = await Company.count({ where: { id: ids, status: 'approved' } });
+    if (n !== new Set(ids).size) throw new HttpError(400, 'validation_error', 'Algum estande escolhido não existe ou não está aprovado');
+  }
+
+  router.get('/missions', asyncHandler(async (req, res) => res.json({ missions: await missions.listForStaff() })));
+
+  router.post(
+    '/missions',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object(missionBase), req.body);
+      await checkCompanies(body.companyIds);
+      const m = await Mission.create(missionData(body, null));
+      res.status(201).json({ mission: missionView(m) });
+    })
+  );
+
+  router.patch(
+    '/missions/:id',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object(missionBase).partial(), req.body);
+      const m = await missions.get(req.params.id);
+      await checkCompanies(body.companyIds);
+      await m.update(missionData(body, m));
+      res.json({ mission: missionView(m) });
+    })
+  );
+
+  // Missão com prêmios já entregues é só desativada (preserva o histórico).
+  router.delete(
+    '/missions/:id',
+    asyncHandler(async (req, res) => {
+      const m = await missions.get(req.params.id);
+      const redeemed = await models.MissionRedemption.count({ where: { missionId: m.id } });
+      if (redeemed) {
+        await m.update({ active: false });
+        return res.json({ mission: missionView(m), deactivated: true });
+      }
+      await m.destroy();
+      return res.status(204).end();
+    })
+  );
+
+  router.get(
+    '/missions/:id/completions',
+    asyncHandler(async (req, res) => {
+      const m = await missions.get(req.params.id);
+      res.json({ mission: missionView(m), completions: await missions.completions(m) });
+    })
+  );
+
+  // Balcão de prêmios: lê o QR da pessoa e mostra as missões dela.
+  router.post(
+    '/rewards/lookup',
+    scanLimiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ qr: qrText }), req.body);
+      const p = await qr.resolve(body.qr);
+      res.json({
+        participant: { id: p.id, badgeId: p.badgeId, name: p.name, university: p.university, course: p.course },
+        missions: await missions.forParticipant(p.id),
+      });
+    })
+  );
+
+  // Entrega o prêmio da missão (exige o QR da pessoa no balcão).
+  router.post(
+    '/missions/:id/redeem',
+    scanLimiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ qr: qrText }), req.body);
+      const m = await missions.get(req.params.id);
+      const p = await qr.resolve(body.qr);
+      const out = await missions.redeem(m, p, req.account);
+      res.status(out.status).json({ result: out.result, redeemedAt: out.redeemedAt, participant: { id: p.id, name: p.name } });
+    })
+  );
+
+  // ── Exportação protegida por senha ──────────────────────────────────────
+  router.post(
+    '/exports',
+    exportLimiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ dataset: z.enum(['participants', 'interests']), format: z.enum(FORMATS) }), req.body);
+      const out = await exportsSvc.run({ kind: body.dataset, format: body.format, account: req.account });
+      res.set('Cache-Control', 'no-store');
+      res.json({ fileName: out.fileName, mimeType: out.mimeType, rows: out.rows, password: out.password, data: out.buffer.toString('base64') });
     })
   );
 

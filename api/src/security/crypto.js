@@ -90,7 +90,33 @@ function safeEqualHex(a, b) {
   return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
 
+// ── Senha dos arquivos exportados ────────────────────────────────────────
+// Aleatória (gerador criptográfico), 16 caracteres, com pelo menos uma
+// maiúscula, uma minúscula, um dígito e um símbolo. Sem caracteres ambíguos
+// (0/O, 1/l/I) para ser digitada sem erro. ~100 bits de entropia.
+const PW_SETS = {
+  upper: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
+  lower: 'abcdefghijkmnopqrstuvwxyz',
+  digit: '23456789',
+  symbol: '!@#$%&*?-_+=',
+};
+
+function generateExportPassword(length = 16) {
+  const n = Math.max(12, length);
+  const all = Object.values(PW_SETS).join('');
+  const chars = Object.values(PW_SETS).map((set) => set[crypto.randomInt(set.length)]);
+  while (chars.length < n) chars.push(all[crypto.randomInt(all.length)]);
+  // Embaralha (Fisher–Yates) para as classes obrigatórias não ficarem no início.
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
 module.exports = {
+  generateExportPassword,
+  PW_SETS,
   hashPassword,
   verifyPassword,
   DUMMY_HASH,

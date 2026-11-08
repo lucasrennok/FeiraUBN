@@ -61,9 +61,20 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login(String email, String password) async {
-    final (token, acc) = await api.login(email.trim(), password);
+  /// `login`: e-mail ou usuário.
+  Future<void> login(String login, String password) async {
+    final (token, acc) = await api.login(login.trim().toLowerCase(), password);
     await _store(token, acc);
+  }
+
+  /// Aceite do Termo (primeiro login ou nova versão do texto).
+  Future<void> acceptTerms(String version) async {
+    setAccount(await api.acceptTerms(version));
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    await api.changePassword(current, next);
+    await _storage.write(key: _tokenKey, value: api.token);
   }
 
   Future<void> registerParticipant(Map<String, dynamic> data) async {

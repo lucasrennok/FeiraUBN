@@ -4,6 +4,10 @@ const email = z.string().trim().toLowerCase().email('e-mail inválido').max(254)
 // Senha: mínimo 8 caracteres. Sem regras de composição (NIST 800-63B).
 const password = z.string().min(8, 'senha precisa de pelo menos 8 caracteres').max(200);
 const optText = (max) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
+// Para PATCH: campo ausente continua ausente (não apaga o valor salvo);
+// string vazia ou null apagam.
+const patchText = (max) =>
+  z.string().trim().max(max).optional().nullable().transform((v) => (v === undefined ? undefined : v || null));
 
 // Só aceita perfis do linkedin.com (evita links maliciosos exibidos às empresas).
 const linkedinUrl = z
@@ -42,10 +46,20 @@ const cnpj = z
   .refine(cnpjValid, { message: 'CNPJ inválido' })
   .transform((v) => v.replace(/\D/g, ''));
 
+// Usuário de login (funcionários de empresa): minúsculas, números, ponto, - e _.
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9._-]{2,39}$/, 'usuário: 3 a 40 caracteres (letras, números, ponto, - ou _)');
+
+// Aceite do termo nos cadastros: precisa ser true, explicitamente.
+const acceptTerms = z.literal(true, { errorMap: () => ({ message: 'é preciso aceitar o Termo de Aceite' }) });
+
 // Conteúdo lido da câmera. O formato fino é checado no serviço de QR.
 const qrText = z.string().trim().min(1).max(200);
 const clientKey = z.string().trim().min(8).max(80).regex(/^[A-Za-z0-9_\-:.]+$/);
 const isoDate = z.string().datetime({ offset: true }).optional().nullable();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'use AAAA-MM-DD');
 
-module.exports = { z, email, password, optText, linkedinUrl, website, cnpj, cnpjValid, qrText, clientKey, isoDate, day };
+module.exports = { z, patchText, username, acceptTerms, email, password, optText, linkedinUrl, website, cnpj, cnpjValid, qrText, clientKey, isoDate, day };

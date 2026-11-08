@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/api_client.dart';
+import '../../state/session.dart';
 
 String errorText(Object e) {
   if (e is ApiException) return e.toString();
@@ -141,6 +143,53 @@ class _AsyncViewState<T> extends State<AsyncView<T>> {
         return widget.builder(context, snap.data as T, _reload);
       },
     );
+  }
+}
+
+/// Troca da própria senha (todas as contas). As outras sessões são derrubadas.
+Future<void> showChangePasswordDialog(BuildContext context) async {
+  final current = TextEditingController();
+  final next = TextEditingController();
+  final form = GlobalKey<FormState>();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Trocar senha'),
+      content: Form(
+        key: form,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextFormField(
+            controller: current,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Senha atual'),
+            validator: (v) => (v == null || v.isEmpty) ? 'Obrigatório' : null,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: next,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Nova senha (mínimo 8 caracteres)'),
+            validator: (v) => (v == null || v.length < 8) ? 'Mínimo de 8 caracteres' : null,
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: () {
+            if (form.currentState!.validate()) Navigator.pop(ctx, true);
+          },
+          child: const Text('Trocar'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return;
+  try {
+    await context.read<Session>().changePassword(current.text, next.text);
+    if (context.mounted) showSnack(context, 'Senha alterada');
+  } catch (e) {
+    if (context.mounted) showSnack(context, errorText(e), error: true);
   }
 }
 

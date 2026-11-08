@@ -2,10 +2,13 @@
 // (leitura de QR → lista de interesse, funcionalidade 4).
 const express = require('express');
 const { asyncHandler, parse, HttpError } = require('../middleware/http');
-const { requireAuth } = require('../middleware/auth');
-const { z, optText, website, qrText, clientKey, isoDate } = require('./validators');
-const { publicCompany, companyForOwner } = require('./serializers');
+const { requireAuth, requireCompanyOwner } = require('../middleware/auth');
+const { z, optText, website, qrText, clientKey, isoDate, email, username, password, acceptTerms } = require('./validators');
+const { publicCompany, companyForOwner, memberView } = require('./serializers');
 const { participantForCompany } = require('../services/scans');
+const { hashPassword } = require('../security/crypto');
+const { FORMATS } = require('../services/exports');
+const { MAX_PER_DRAW } = require('../services/raffles');
 
 const scanSchema = z.object({
   qr: qrText,
@@ -26,12 +29,32 @@ const noteSchema = z.object({
   rating: z.number().int().min(1).max(5).optional().nullable(),
 });
 
-function csvCell(v) {
-  const s = v == null ? '' : String(v);
-  // Neutraliza fórmulas (=, +, -, @) ao abrir no Excel: CSV injection.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
+// Funcionário da empresa (cadastrado pela conta principal).
+const memberSchema = z.object({
+  name: z.string().trim().min(2).max(200),
+  jobTitle: z.string().trim().min(2).max(120),
+  email,
+  username,
+  password,
+  // A conta principal declara que o funcionário conhece o Termo de Aceite.
+  // O próprio funcionário também aceita no primeiro login.
+  acceptTerms,
+});
+
+const memberEdit = z.object({
+  name: z.string().trim().min(2).max(200).optional(),
+  jobTitle: z.string().trim().min(2).max(120).optional(),
+  username: username.optional(),
+  status: z.enum(['active', 'disabled']).optional(),
+});
+
+const raffleSchema = z.object({
+  title: z.string().trim().min(2).max(120),
+  prize: optText(200),
+  count: z.number().int().min(1).max(MAX_PER_DRAW),
+});
+
+const exportSchema = z.object({ format: z.enum(FORMATS) });
 
 function createCompaniesRouter({ models }) {
   const router = express.Router();
@@ -62,9 +85,9 @@ function createCompaniesRouter({ models }) {
   return router;
 }
 
-function createCompanyAreaRouter({ models, sessions, scans, scanLimiter }) {
+function createCompanyAreaRouter({ models, sessions, scans, scanLimiter, raffles, exportsSvc, exportLimiter }) {
   const router = express.Router();
-  const { Interest, Participant } = models;
+  const { Interest, Participant, Account } = models;
   router.use(requireAuth(sessions, 'company'));
 
   router.get('/profile', (req, res) => res.json({ company: companyForOwner(req.account.Company) }));
@@ -102,17 +125,23 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter }) {
   );
 
   async function listInterests(companyId) {
-    const rows = await Interest.findAll({
-      where: { companyId },
-      include: [Participant],
-      order: [['capturedAt', 'DESC']],
-    });
+    const [rows, awarded] = await Promise.all([
+      Interest.findAll({
+        where: { companyId },
+        include: [Participant, { model: Account, as: 'scannedBy', attributes: ['name', 'email'] }],
+        order: [['capturedAt', 'DESC']],
+      }),
+      raffles.awardedIds(companyId),
+    ]);
     return rows.map((i) => ({
       id: i.id,
       day: i.day,
       capturedAt: i.capturedAt,
       note: i.note,
       rating: i.rating,
+      // "Já premiado": sorteado em algum sorteio desta empresa.
+      awarded: awarded.has(i.participantId),
+      scannedBy: i.scannedBy ? i.scannedBy.name || i.scannedBy.email : null,
       participant: participantForCompany(i.Participant),
     }));
   }
@@ -122,22 +151,6 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter }) {
     asyncHandler(async (req, res) => {
       const interests = await listInterests(req.account.companyId);
       res.json({ count: interests.length, interests });
-    })
-  );
-
-  router.get(
-    '/interests.csv',
-    asyncHandler(async (req, res) => {
-      const interests = await listInterests(req.account.companyId);
-      const header = ['data_hora', 'nome', 'email', 'telefone', 'linkedin', 'universidade', 'curso', 'nota', 'anotacao'];
-      const lines = interests.map((i) =>
-        [i.capturedAt.toISOString(), i.participant.name, i.participant.email, i.participant.phone, i.participant.linkedinUrl,
-          i.participant.university, i.participant.course, i.rating, i.note].map(csvCell).join(',')
-      );
-      res
-        .type('text/csv; charset=utf-8')
-        .set('Content-Disposition', 'attachment; filename="lista-de-interesse.csv"')
-        .send(`﻿${[header.join(','), ...lines].join('\n')}\n`);
     })
   );
 
@@ -161,7 +174,105 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter }) {
     })
   );
 
+  // ── Funcionários da empresa (só a conta principal gerencia) ─────────────
+  const findMember = async (req) => {
+    const m = await Account.findOne({ where: { id: Number(req.params.id) || 0, companyId: req.account.companyId, role: 'company' } });
+    if (!m) throw new HttpError(404, 'not_found', 'Funcionário não encontrado');
+    if (m.companyRole !== 'member') throw new HttpError(403, 'owner_only', 'A conta principal não pode ser alterada por aqui');
+    return m;
+  };
+
+  router.get(
+    '/members',
+    requireCompanyOwner,
+    asyncHandler(async (req, res) => {
+      const rows = await Account.findAll({ where: { companyId: req.account.companyId, role: 'company' }, order: [['createdAt', 'ASC']] });
+      res.json({ members: rows.map(memberView) });
+    })
+  );
+
+  router.post(
+    '/members',
+    requireCompanyOwner,
+    asyncHandler(async (req, res) => {
+      const body = parse(memberSchema, req.body);
+      if (await Account.findOne({ where: { email: body.email } })) throw new HttpError(409, 'email_in_use', 'Já existe uma conta com este e-mail');
+      if (await Account.findOne({ where: { username: body.username } })) throw new HttpError(409, 'username_in_use', 'Este usuário já está em uso');
+      const m = await Account.create({
+        role: 'company',
+        companyRole: 'member',
+        companyId: req.account.companyId,
+        name: body.name,
+        jobTitle: body.jobTitle,
+        email: body.email,
+        username: body.username,
+        passwordHash: hashPassword(body.password),
+        status: 'active',
+      });
+      res.status(201).json({ member: memberView(m) });
+    })
+  );
+
+  router.patch(
+    '/members/:id',
+    requireCompanyOwner,
+    asyncHandler(async (req, res) => {
+      const body = parse(memberEdit, req.body);
+      const m = await findMember(req);
+      if (body.username && body.username !== m.username && (await Account.findOne({ where: { username: body.username } }))) {
+        throw new HttpError(409, 'username_in_use', 'Este usuário já está em uso');
+      }
+      const patch = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
+      await m.update(patch);
+      if (patch.status === 'disabled') await sessions.revokeAllFor(m.id);
+      res.json({ member: memberView(m) });
+    })
+  );
+
+  // Nova senha definida pela conta principal (ex.: funcionário esqueceu).
+  router.post(
+    '/members/:id/password',
+    requireCompanyOwner,
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ password }), req.body);
+      const m = await findMember(req);
+      await m.update({ passwordHash: hashPassword(body.password) });
+      await sessions.revokeAllFor(m.id);
+      res.status(204).end();
+    })
+  );
+
+  // ── Sorteios entre os interessados ──────────────────────────────────────
+  router.get(
+    '/raffles',
+    asyncHandler(async (req, res) => {
+      const [summary, history] = await Promise.all([raffles.summary(req.account.companyId), raffles.history(req.account.companyId)]);
+      res.json({ ...summary, maxPerDraw: MAX_PER_DRAW, raffles: history });
+    })
+  );
+
+  router.post(
+    '/raffles',
+    asyncHandler(async (req, res) => {
+      const body = parse(raffleSchema, req.body);
+      const raffle = await raffles.draw({ company: req.account.Company, title: body.title, prize: body.prize, count: body.count, by: req.account });
+      res.status(201).json({ raffle, ...(await raffles.summary(req.account.companyId)) });
+    })
+  );
+
+  // ── Exportação protegida por senha (CSV em .zip AES-256 ou Excel) ────────
+  router.post(
+    '/exports',
+    exportLimiter,
+    asyncHandler(async (req, res) => {
+      const body = parse(exportSchema, req.body);
+      const out = await exportsSvc.run({ kind: 'company-interests', format: body.format, account: req.account, companyId: req.account.companyId });
+      res.set('Cache-Control', 'no-store');
+      res.json({ fileName: out.fileName, mimeType: out.mimeType, rows: out.rows, password: out.password, data: out.buffer.toString('base64') });
+    })
+  );
+
   return router;
 }
 
-module.exports = { createCompaniesRouter, createCompanyAreaRouter, csvCell };
+module.exports = { createCompaniesRouter, createCompanyAreaRouter };

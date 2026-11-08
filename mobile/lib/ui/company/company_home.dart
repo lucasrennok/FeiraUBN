@@ -5,8 +5,12 @@ import 'package:provider/provider.dart';
 import '../../api/models.dart';
 import '../../state/scan_queue.dart';
 import '../../state/session.dart';
+import '../shared/event_map.dart';
+import '../shared/export_sheet.dart';
 import '../shared/qr_scanner.dart';
 import '../shared/widgets.dart';
+import 'members_screen.dart';
+import 'raffles_tab.dart';
 
 /// Empresa ainda não aprovada (ou recusada) pela organização.
 class CompanyPendingScreen extends StatelessWidget {
@@ -59,7 +63,7 @@ class _CompanyHomeState extends State<CompanyHome> {
   Widget build(BuildContext context) {
     final company = context.watch<Session>().account!.company!;
     final queue = context.watch<ScanQueue>();
-    final pages = [const _ScanTab(), const InterestListTab(), const _CompanyProfileTab()];
+    const pages = [_ScanTab(), InterestListTab(), RafflesTab(), _CompanyProfileTab()];
     return Scaffold(
       appBar: AppBar(
         title: Text(company.name),
@@ -79,6 +83,7 @@ class _CompanyHomeState extends State<CompanyHome> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.qr_code_scanner), label: 'Ler QR'),
           NavigationDestination(icon: Icon(Icons.list_alt), label: 'Interessados'),
+          NavigationDestination(icon: Icon(Icons.casino_outlined), label: 'Sorteios'),
           NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Empresa'),
         ],
       ),
@@ -146,14 +151,26 @@ class InterestListTab extends StatelessWidget {
               if (i == 0) {
                 return ListTile(
                   title: Text('${list.length} interessado(s)'),
-                  trailing: TextButton.icon(
-                    icon: const Icon(Icons.copy),
-                    label: const Text('Copiar contatos'),
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: _asText(list)));
-                      if (context.mounted) showSnack(context, 'Contatos copiados');
-                    },
-                  ),
+                  subtitle: Text('${list.where((e) => e.awarded).length} já premiado(s) em sorteio'),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'Copiar contatos',
+                      icon: const Icon(Icons.copy),
+                      onPressed: () async {
+                        await Clipboard.setData(ClipboardData(text: _asText(list)));
+                        if (context.mounted) showSnack(context, 'Contatos copiados');
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Exportar (CSV/Excel com senha)',
+                      icon: const Icon(Icons.file_download_outlined),
+                      onPressed: () => runProtectedExport(
+                        context,
+                        title: 'Exportar interessados',
+                        fetch: api.exportCompanyInterests,
+                      ),
+                    ),
+                  ]),
                 );
               }
               final e = list[i - 1];
@@ -210,13 +227,26 @@ class _InterestTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = entry.participant;
     final lines = [p.subtitle, p.email, p.phone].whereType<String>().where((s) => s.isNotEmpty).join('\n');
+    final meta = [
+      if (entry.capturedAt != null) formatDateTime(entry.capturedAt),
+      if (entry.scannedBy != null) 'lido por ${entry.scannedBy}',
+    ].join(' · ');
     return ListTile(
-      isThreeLine: lines.contains('\n'),
+      isThreeLine: true,
       title: Row(children: [
         Expanded(child: Text(p.name)),
+        if (entry.awarded)
+          const Padding(
+            padding: EdgeInsets.only(right: 6),
+            child: Chip(
+              label: Text('Já premiado', style: TextStyle(fontSize: 11)),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+            ),
+          ),
         if (entry.rating != null) Text('★' * entry.rating!, style: const TextStyle(color: Colors.amber)),
       ]),
-      subtitle: Text([lines, if (entry.note != null) '📝 ${entry.note}'].where((s) => s.isNotEmpty).join('\n')),
+      subtitle: Text([lines, meta, if (entry.note != null) '📝 ${entry.note}'].where((s) => s.isNotEmpty).join('\n')),
       onTap: () => _edit(context),
       trailing: p.linkedinUrl == null
           ? null
@@ -276,10 +306,46 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
   @override
   Widget build(BuildContext context) {
     final session = context.watch<Session>();
-    final c = session.account!.company!;
+    final acc = session.account!;
+    final c = acc.company!;
     return ListView(padding: const EdgeInsets.all(20), children: [
       Text(c.name, style: Theme.of(context).textTheme.titleLarge),
       Text([c.tierLabel, c.location, c.cnpjFormatted].whereType<String>().where((s) => s.isNotEmpty).join(' · ')),
+      const SizedBox(height: 8),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(acc.isCompanyOwner ? Icons.star : Icons.badge_outlined),
+        title: Text(acc.name ?? acc.email),
+        subtitle: Text(acc.isCompanyOwner ? 'Conta principal da empresa' : (acc.jobTitle ?? 'Funcionário')),
+      ),
+      if (acc.isCompanyOwner)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.groups_outlined),
+            title: const Text('Funcionários da empresa'),
+            subtitle: const Text('Cadastre quem vai trabalhar no estande'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MembersScreen())),
+          ),
+        ),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.map_outlined),
+          title: const Text('Mapa do evento'),
+          subtitle: const Text('Veja onde fica o seu estande'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CompanyMapScreen(companyId: c.id))),
+        ),
+      ),
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.file_download_outlined),
+          title: const Text('Exportar interessados'),
+          subtitle: const Text('CSV ou Excel protegido por senha'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => runProtectedExport(context, title: 'Exportar interessados', fetch: session.api.exportCompanyInterests),
+        ),
+      ),
       const SizedBox(height: 16),
       TextField(
         controller: _description,
@@ -294,7 +360,42 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
       const SizedBox(height: 16),
       BusyButton(label: 'Salvar', onPressed: _save),
       const SizedBox(height: 24),
+      OutlinedButton.icon(
+        onPressed: () => showChangePasswordDialog(context),
+        icon: const Icon(Icons.password),
+        label: const Text('Trocar minha senha'),
+      ),
+      const SizedBox(height: 8),
       OutlinedButton.icon(onPressed: session.logout, icon: const Icon(Icons.logout), label: const Text('Sair')),
     ]);
+  }
+}
+
+/// Planta do evento vista pela empresa, com o próprio estande destacado.
+class CompanyMapScreen extends StatelessWidget {
+  const CompanyMapScreen({super.key, required this.companyId});
+  final int companyId;
+
+  @override
+  Widget build(BuildContext context) {
+    final api = context.read<Session>().api;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mapa do evento')),
+      body: AsyncView<EventMapData>(
+        load: api.eventMap,
+        builder: (context, data, reload) => ListView(padding: const EdgeInsets.all(12), children: [
+          EventMapView(
+            imageUrl: data.imageUrl,
+            stands: data.stands,
+            selectedCompanyId: companyId,
+            colorFor: (s) => s.company.id == companyId ? scheme.error : scheme.primary,
+          ),
+          const SizedBox(height: 8),
+          if (!data.stands.any((s) => s.company.id == companyId && s.company.onMap))
+            const Text('Seu estande ainda não foi posicionado no mapa pela organização.'),
+        ]),
+      ),
+    );
   }
 }

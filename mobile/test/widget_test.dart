@@ -44,6 +44,37 @@ void main() {
     expect(ScanResult.fromJson({'result': 'already_checked_in'}).isNew, isFalse);
   });
 
+  test('Account: termo pendente e papel na empresa', () {
+    final m = Account.fromJson({
+      'id': 9,
+      'role': 'company',
+      'email': 'joao@acme.dev',
+      'status': 'active',
+      'username': 'joao.acme',
+      'jobTitle': 'Analista de RH',
+      'companyRole': 'member',
+      'termsAccepted': false,
+      'company': {'id': 1, 'name': 'Acme', 'status': 'approved', 'mapX': 0.2, 'mapY': 0.5},
+    });
+    expect(m.termsAccepted, isFalse);
+    expect(m.isCompanyOwner, isFalse);
+    expect(m.company!.onMap, isTrue);
+    // Resposta antiga, sem o campo: não trava o app.
+    expect(Account.fromJson({'id': 1, 'role': 'staff', 'email': 's@x.dev'}).termsAccepted, isTrue);
+  });
+
+  test('Mission calcula o progresso', () {
+    final m = Mission.fromJson({'id': 1, 'title': 'Explorador', 'type': 'stands_visited', 'target': 4, 'current': 1, 'completed': false});
+    expect(m.progress, 0.25);
+    final s = StandInfo.fromJson({
+      'company': {'id': 2, 'name': 'X'},
+      'scannedAt': null,
+      'markedVisited': true,
+    });
+    expect(s.visited, isTrue);
+    expect(s.company.onMap, isFalse);
+  });
+
   test('clientKey é único e no formato aceito pela API', () {
     final a = newClientKey();
     expect(a, matches(RegExp(r'^app-[0-9a-f]{32}$')));

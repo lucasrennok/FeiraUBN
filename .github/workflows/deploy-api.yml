@@ -1,4 +1,4 @@
-# Deploy da API na AWS a cada push na main que mexa em api/ ou deploy/aws/.
+# Deploy da API na AWS a cada push na master que mexa em api/ ou deploy/aws/.
 #
 #  1. Testa a API.
 #  2. Entra na AWS SEM chave de acesso guardada (OIDC: o GitHub prova quem é
@@ -16,7 +16,7 @@ name: Deploy API (AWS)
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths:
       - "api/**"
       - "deploy/aws/**"
