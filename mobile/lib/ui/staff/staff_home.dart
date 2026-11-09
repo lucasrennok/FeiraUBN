@@ -7,6 +7,7 @@ import '../../state/session.dart';
 import '../shared/companies_screen.dart';
 import '../shared/qr_scanner.dart';
 import '../shared/widgets.dart';
+import 'company_form_screen.dart';
 import 'dashboard_tab.dart';
 import 'missions_admin.dart';
 
@@ -157,10 +158,32 @@ class _RequestsTabState extends State<_RequestsTab> {
     }
   }
 
+  Future<void> _create() async {
+    final created = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const StaffCompanyFormScreen()));
+    // Empresa cadastrada pelo staff já entra aprovada: mostra a lista de aprovadas.
+    if (created == true && mounted) {
+      setState(() {
+        _status = 'approved';
+        _version++;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = context.read<Session>().api;
     return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.tonalIcon(
+            onPressed: _create,
+            icon: const Icon(Icons.add_business_outlined),
+            label: const Text('Cadastrar empresa (já aprovada)'),
+          ),
+        ),
+      ),
       Padding(
         padding: const EdgeInsets.all(12),
         child: SegmentedButton<String>(

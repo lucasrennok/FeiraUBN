@@ -100,13 +100,54 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     mapY: z.number().min(0).max(1).optional().nullable(),
   });
 
-  // Staff cria uma empresa já aprovada (ex.: patrocinador confirmado).
+  // Staff cadastra uma empresa já APROVADA (não passa pela fila de pendentes,
+  // porque quem cadastrou foi a própria organização). Opcionalmente cria, na
+  // mesma operação, o login da conta principal da empresa; essa pessoa aceita
+  // o Termo de Aceite no primeiro acesso.
+  const staffCompanySchema = companyEdit.extend({
+    name: z.string().trim().min(2).max(200),
+    contactName: optText(200),
+    contactEmail: z.string().trim().toLowerCase().email().max(254).optional().nullable(),
+    contactPhone: optText(40),
+    account: z.object({ email, password, name: optText(200) }).optional(),
+  });
+
   router.post(
     '/companies',
     asyncHandler(async (req, res) => {
-      const body = parse(companyEdit.extend({ name: z.string().trim().min(2).max(200) }), req.body);
-      const company = await Company.create({ ...body, status: 'approved', reviewedAt: new Date(), reviewedById: req.account.id });
-      res.status(201).json({ company: companyForStaff(company) });
+      const { account, ...data } = parse(staffCompanySchema, req.body);
+      if (account && (await Account.findOne({ where: { email: account.email } }))) {
+        throw new HttpError(409, 'email_in_use', 'Já existe uma conta com o e-mail de login informado');
+      }
+      if (data.cnpj && (await Company.findOne({ where: { cnpj: data.cnpj, status: { [Op.ne]: 'rejected' } } }))) {
+        throw new HttpError(409, 'cnpj_in_use', 'Já existe uma empresa ativa ou pendente com este CNPJ');
+      }
+      const out = await sequelize.transaction(async (transaction) => {
+        const company = await Company.create(
+          {
+            ...data,
+            contactEmail: data.contactEmail || (account ? account.email : null),
+            status: 'approved',
+            reviewedAt: new Date(),
+            reviewedById: req.account.id,
+            reviewNote: 'Cadastrada pela organização',
+          },
+          { transaction }
+        );
+        let login = null;
+        if (account) {
+          const a = await Account.create(
+            {
+              role: 'company', companyRole: 'owner', email: account.email, name: account.name || data.contactName || null,
+              passwordHash: hashPassword(account.password), companyId: company.id, status: 'active',
+            },
+            { transaction }
+          );
+          login = { id: a.id, email: a.email, role: a.role };
+        }
+        return { company, login };
+      });
+      res.status(201).json({ company: companyForStaff(out.company), account: out.login });
     })
   );
 

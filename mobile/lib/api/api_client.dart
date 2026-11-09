@@ -232,6 +232,10 @@ class ApiClient {
     return (j['companies'] as List).map((c) => Company.fromJson(c)).toList();
   }
 
+  /// Staff cadastra uma empresa já aprovada (e, se pedir, o login dela).
+  Future<Company> staffCreateCompany(Map<String, dynamic> data) async =>
+      Company.fromJson((await _send('POST', '/staff/companies', body: data))['company']);
+
   Future<void> approveCompany(int id) => _send('POST', '/staff/companies/$id/approve', body: {});
   Future<void> rejectCompany(int id, String note) => _send('POST', '/staff/companies/$id/reject', body: {'note': note});
 

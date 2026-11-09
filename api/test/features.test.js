@@ -364,3 +364,46 @@ test('PATCH do perfil só altera os campos enviados', async () => {
   assert.equal(r.body.account.participant.phone, '(19) 93333-0000');
   assert.equal(r.body.account.participant.university, 'PUC-Campinas');
 });
+
+test('staff cadastra empresa já aprovada, com login da conta principal', async () => {
+  const r = await t.api('post', '/staff/companies', staff).send({
+    name: 'Patrocinadora Direta', cnpj: '45.997.418/0001-53', description: 'Cadastrada pela organização', tier: 'master',
+    contactName: 'Paula Direta', account: { email: 'paula@direta.dev', password: 'direta12345', name: 'Paula Direta' },
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.company.status, 'approved');
+  assert.equal(r.body.account.email, 'paula@direta.dev');
+
+  // Não aparece entre as pendentes e já está na vitrine.
+  const pend = await t.api('get', '/staff/companies?status=pending', staff);
+  assert.ok(!pend.body.companies.some((c) => c.id === r.body.company.id));
+  assert.ok((await t.api('get', '/companies')).body.companies.some((c) => c.id === r.body.company.id));
+
+  // O login funciona direto na área da empresa (depois de aceitar o termo).
+  const raw = await t.loginRaw('paula@direta.dev', 'direta12345');
+  assert.equal(raw.account.companyRole, 'owner');
+  assert.equal(raw.account.termsAccepted, false);
+  const tok = await t.login('paula@direta.dev', 'direta12345');
+  assert.equal((await t.api('get', '/company/interests', tok)).status, 200);
+
+  // CNPJ e e-mail repetidos são recusados, sem criar nada pela metade.
+  const dup = await t.api('post', '/staff/companies', staff).send({ name: 'Outra', cnpj: '45997418000153' });
+  assert.equal(dup.body.error, 'cnpj_in_use');
+  const dupMail = await t.api('post', '/staff/companies', staff).send({ name: 'Mais uma', account: { email: 'paula@direta.dev', password: 'x12345678' } });
+  assert.equal(dupMail.body.error, 'email_in_use');
+  // Só staff cadastra por aqui.
+  assert.equal((await t.api('post', '/staff/companies', tok).send({ name: 'Intrusa' })).status, 403);
+});
+
+test('exportação da empresa traz ID do participante, nome, e-mail e horário de registro', async () => {
+  const co = await approvedCompany('Colunas SA');
+  const p = await visitor({ name: 'Pessoa Colunas', shareContact: true });
+  await scan(co, p);
+  const x = await t.api('post', '/company/exports', co.token).send({ format: 'xlsx' });
+  const [header, row] = await decryptXlsx(x.body.data, x.body.password);
+  assert.deepEqual(header.slice(0, 4), ['ID do participante', 'Nome', 'E-mail', 'Horário de registro no estande']);
+  assert.equal(row[0], p.account.participant.id);
+  assert.equal(row[1], 'Pessoa Colunas');
+  assert.equal(row[2], p.email);
+  assert.match(row[3], /^\d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}$/);
+});

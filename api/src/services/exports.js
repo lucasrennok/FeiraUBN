@@ -88,11 +88,12 @@ function exportService({ models, config }) {
     ]);
     const awarded = new Set(winners.map((w) => w.participantId));
     const columns = [
-      { key: 'capturedAt', label: 'Data e hora', width: 18 },
+      { key: 'participantId', label: 'ID do participante', width: 12 },
       { key: 'name', label: 'Nome', width: 30 },
+      { key: 'email', label: 'E-mail', width: 30 },
+      { key: 'capturedAt', label: 'Horário de registro no estande', width: 20 },
       { key: 'university', label: 'Universidade', width: 24 },
       { key: 'course', label: 'Curso', width: 26 },
-      { key: 'email', label: 'E-mail', width: 30 },
       { key: 'phone', label: 'Telefone', width: 18 },
       { key: 'linkedin', label: 'LinkedIn', width: 36 },
       { key: 'shareContact', label: 'Compartilhou contato', width: 12 },
@@ -104,6 +105,7 @@ function exportService({ models, config }) {
     const data = rows.map((i) => {
       const p = participantForCompany(i.Participant);
       return {
+        participantId: p.id,
         capturedAt: when(i.capturedAt),
         name: p.name,
         university: p.university,

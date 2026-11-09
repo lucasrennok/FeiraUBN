@@ -161,7 +161,7 @@ Nada no `fair-monitor` precisa ser alterado.
 | `GET`/`PATCH /company/profile` | empresa | descrição, site, telefone |
 | `GET /staff/companies?status=` | staff | solicitações e empresas |
 | `POST /staff/companies/:id/approve` · `/reject` | staff | aprovar ou recusar (recusa exige motivo) |
-| `POST /staff/companies` · `PATCH /staff/companies/:id` · `POST /staff/companies/:id/accounts` | staff | criar, editar (inclusive o token do fair-monitor) e dar login a empresas |
+| `POST /staff/companies` · `PATCH /staff/companies/:id` · `POST /staff/companies/:id/accounts` | staff | cadastrar empresa **já aprovada** (com `account: {email, password}` opcional para criar o login da conta principal na mesma hora), editar (inclusive o token do fair-monitor) e dar login a empresas |
 | `POST /staff/checkins` | staff | QR na portaria (uma entrada por pessoa por dia) |
 | `GET`/`PUT /staff/event-days` | staff | dias da feira |
 | `GET /staff/dashboard` · `/dashboard/hourly?day=` · `/absent?day=` | staff | painel, movimento por hora, quem faltou |
