@@ -21,7 +21,6 @@ const participantSchema = z.object({
   name: z.string().trim().min(2).max(200),
   email,
   password,
-  phone: optText(40),
   // Cadastro do participante: nome, etnia, curso, e-mail, CPF e telefone são
   // obrigatórios (vão para o mailing). Universidade é opcional.
   phone: z.string().trim().min(8, 'informe o telefone com DDD').max(40),
