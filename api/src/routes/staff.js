@@ -49,7 +49,14 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     const company = await Company.findByPk(Number(req.params.id) || 0);
     if (!company) throw new HttpError(404, 'not_found', 'Empresa não encontrada');
     await sequelize.transaction(async (transaction) => {
-      await company.update({ status, reviewNote: note || null, reviewedAt: new Date(), reviewedById: req.account.id }, { transaction });
+      await company.update(
+        {
+          status, reviewNote: note || null, reviewedAt: new Date(), reviewedById: req.account.id,
+          // Empresa recusada perde a permissão de mailing.
+          ...(status === 'rejected' ? { mailingAccess: false } : {}),
+        },
+        { transaction }
+      );
       if (status === 'rejected') {
         await Account.update({ status: 'disabled' }, { where: { companyId: company.id }, transaction });
       } else {
@@ -160,6 +167,26 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
       const patch = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
       await company.update(patch);
       res.json({ company: companyForStaff(company) });
+    })
+  );
+
+  // Permissão de mailing: o staff marca quais empresas aprovadas podem exportar
+  // o mailing completo do evento. A lista enviada é a lista final: quem não
+  // está nela perde a permissão. Toda empresa começa sem permissão.
+  router.put(
+    '/companies/mailing-access',
+    asyncHandler(async (req, res) => {
+      const body = parse(z.object({ companyIds: z.array(z.number().int().positive()).max(1000) }), req.body);
+      const ids = [...new Set(body.companyIds)];
+      if (ids.length && (await Company.count({ where: { id: ids, status: 'approved' } })) !== ids.length) {
+        throw new HttpError(400, 'validation_error', 'Só empresas aprovadas podem receber a permissão de mailing');
+      }
+      await sequelize.transaction(async (transaction) => {
+        await Company.update({ mailingAccess: false }, { where: ids.length ? { id: { [Op.notIn]: ids } } : {}, transaction });
+        if (ids.length) await Company.update({ mailingAccess: true }, { where: { id: ids }, transaction });
+      });
+      const companies = await Company.findAll({ where: { status: 'approved' }, order: [['name', 'ASC']] });
+      res.json({ companies: companies.map(companyForStaff) });
     })
   );
 

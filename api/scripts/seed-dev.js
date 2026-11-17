@@ -17,7 +17,7 @@ const crypto = require('node:crypto');
 const { loadConfig } = require('../src/config');
 const { connect } = require('../src/db');
 const { runMigrations } = require('../src/db/migrate');
-const { hashPassword } = require('../src/security/crypto');
+const { hashPassword, cpfHash, encryptPii } = require('../src/security/crypto');
 const { qrService } = require('../src/services/qr');
 const { dayOf } = require('../src/services/time');
 
@@ -25,6 +25,19 @@ const FIRST = ['Ana', 'Bruno', 'Carla', 'Diego', 'Elisa', 'Felipe', 'Gabriela', 
 const LAST = ['Silva', 'Souza', 'Oliveira', 'Santos', 'Pereira', 'Costa', 'Lima', 'Araújo', 'Ferreira'];
 const UNIS = ['Unicamp', 'USP', 'PUC-Campinas', 'Unesp', 'UFSCar', 'Mackenzie'];
 const COURSES = ['Engenharia de Computação', 'Administração', 'Economia', 'Cibersegurança', 'Direito', 'Engenharia Química'];
+const ETHNICITIES = ['branca', 'preta', 'parda', 'amarela', 'indigena', 'nao_informar'];
+
+/** CPF fictício com dígitos verificadores válidos, a partir de um número base. */
+function fakeCpf(n) {
+  const d = String(100000000 + n * 7919).slice(-9).split('').map(Number);
+  for (const len of [9, 10]) {
+    const sum = d.slice(0, len).reduce((acc, x, i) => acc + x * (len + 1 - i), 0);
+    const r = (sum * 10) % 11;
+    d.push(r === 10 ? 0 : r);
+  }
+  return d.join('');
+}
+
 const COMPANIES = [
   ['Acme Tecnologia', 'master', 'Software e cloud. Vagas de estágio em desenvolvimento e dados.', 'Pavilhão A — estande 1'],
   ['Banco Horizonte', 'master', 'Banco digital. Programa de trainee em tecnologia e negócios.', 'Pavilhão A — estande 2'],
@@ -76,7 +89,14 @@ const pick = (a) => a[Math.floor(random() * a.length)];
   const pending = await Company.create({ name: 'Startup Nova', cnpj: '11222333000181', contactName: 'Paulo Nova', contactEmail: 'pendente@ubn.dev', description: 'Startup de IA.', status: 'pending' });
   await Account.create({ role: 'company', companyRole: 'owner', email: 'pendente@ubn.dev', name: 'Paulo Nova', passwordHash: pw, companyId: pending.id });
 
-  const ana = await Participant.create({ name: 'Ana Teste', email: 'ana@ubn.dev', university: 'PUC-Campinas', course: 'Cibersegurança', linkedinUrl: 'https://www.linkedin.com/in/ana-teste', source: 'app' });
+  const cpfFields = (n) => {
+    const cpf = fakeCpf(n);
+    return { cpfHash: cpfHash(config.piiSecret, cpf), cpfEnc: encryptPii(config.piiSecret, cpf) };
+  };
+  const ana = await Participant.create({
+    name: 'Ana Teste', email: 'ana@ubn.dev', phone: '(19) 99999-0000', university: 'PUC-Campinas', course: 'Cibersegurança',
+    ethnicity: 'parda', ...cpfFields(0), shareContact: true, linkedinUrl: 'https://www.linkedin.com/in/ana-teste', source: 'app',
+  });
   await Account.create({ role: 'participant', email: 'ana@ubn.dev', name: ana.name, passwordHash: pw, participantId: ana.id });
   await qr.issue(ana.id);
 
@@ -87,6 +107,7 @@ const pick = (a) => a[Math.floor(random() * a.length)];
       name: `${f} ${l}`, email: `${f}.${l}.${i}@example.com`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''),
       phone: `(19) 9${String(Math.floor(random() * 1e8)).padStart(8, '0')}`,
       university: pick(UNIS), course: pick(COURSES), source: 'app',
+      ethnicity: pick(ETHNICITIES), ...cpfFields(i + 1), shareContact: random() < 0.7,
       linkedinUrl: random() < 0.6 ? `https://www.linkedin.com/in/${f}-${l}-${i}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') : null,
     });
     await qr.issue(p.id);

@@ -278,6 +278,9 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
     _description = TextEditingController(text: c.description ?? '');
     _website = TextEditingController(text: c.website ?? '');
     _phone = TextEditingController(text: c.contactPhone ?? '');
+    // Atualiza a conta ao abrir: a permissão de mailing pode ter sido dada
+    // (ou retirada) pela organização depois do login.
+    context.read<Session>().refresh().catchError((_) {});
   }
 
   @override
@@ -346,6 +349,17 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
           onTap: () => runProtectedExport(context, title: 'Exportar interessados', fetch: session.api.exportCompanyInterests),
         ),
       ),
+      if (c.mailingAccess)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.contact_mail_outlined),
+            title: const Text('Exportar mailing do evento'),
+            subtitle: const Text('Liberado pela organização. Participantes que autorizaram o compartilhamento: '
+                'nome, etnia, curso, e-mail, CPF e telefone. CSV ou Excel com senha.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => runProtectedExport(context, title: 'Exportar mailing do evento', fetch: session.api.exportCompanyMailing),
+          ),
+        ),
       const SizedBox(height: 16),
       TextField(
         controller: _description,

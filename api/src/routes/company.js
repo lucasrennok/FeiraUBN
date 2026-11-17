@@ -54,7 +54,9 @@ const raffleSchema = z.object({
   count: z.number().int().min(1).max(MAX_PER_DRAW),
 });
 
-const exportSchema = z.object({ format: z.enum(FORMATS) });
+// interests: a lista de interesse da própria empresa (sempre permitido).
+// participants: mailing completo do evento, só com permissão dada pelo staff.
+const exportSchema = z.object({ format: z.enum(FORMATS), dataset: z.enum(['interests', 'participants']).default('interests') });
 
 function createCompaniesRouter({ models }) {
   const router = express.Router();
@@ -266,7 +268,11 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter, raffles
     exportLimiter,
     asyncHandler(async (req, res) => {
       const body = parse(exportSchema, req.body);
-      const out = await exportsSvc.run({ kind: 'company-interests', format: body.format, account: req.account, companyId: req.account.companyId });
+      if (body.dataset === 'participants' && !req.account.Company.mailingAccess) {
+        throw new HttpError(403, 'mailing_not_allowed', 'Sua empresa não tem permissão para exportar o mailing do evento. Fale com a organização.');
+      }
+      const kind = body.dataset === 'participants' ? 'company-mailing' : 'company-interests';
+      const out = await exportsSvc.run({ kind, format: body.format, account: req.account, companyId: req.account.companyId });
       res.set('Cache-Control', 'no-store');
       res.json({ fileName: out.fileName, mimeType: out.mimeType, rows: out.rows, password: out.password, data: out.buffer.toString('base64') });
     })

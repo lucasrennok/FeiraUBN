@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../api/api_client.dart';
+import '../../api/models.dart';
 import '../../state/session.dart';
+import '../auth/register_participant_screen.dart' show EthnicityField, cpfValid;
 import '../shared/companies_screen.dart';
 import '../shared/widgets.dart';
 import 'map_tab.dart';
@@ -184,7 +186,8 @@ class _ActivityCard extends StatelessWidget {
   }
 }
 
-/// Perfil: LinkedIn opcional (funcionalidade 5) e consentimento.
+/// Perfil: dados do cadastro (etnia, curso, CPF, telefone), LinkedIn opcional
+/// e consentimento de compartilhamento com as empresas.
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
 
@@ -198,6 +201,8 @@ class _ProfileTabState extends State<ProfileTab> {
   late final TextEditingController _phone;
   late final TextEditingController _university;
   late final TextEditingController _course;
+  final _cpf = TextEditingController();
+  String? _ethnicity;
   late bool _share;
 
   static final _linkedinRe = RegExp(r'^https://([a-z]{2,3}\.)?(www\.)?linkedin\.com/(in|pub)/[A-Za-z0-9_\-%.]+/?$', caseSensitive: false);
@@ -210,12 +215,13 @@ class _ProfileTabState extends State<ProfileTab> {
     _phone = TextEditingController(text: p.phone ?? '');
     _university = TextEditingController(text: p.university ?? '');
     _course = TextEditingController(text: p.course ?? '');
+    _ethnicity = ethnicities.containsKey(p.ethnicity) ? p.ethnicity : null;
     _share = p.shareContact;
   }
 
   @override
   void dispose() {
-    for (final c in [_linkedin, _phone, _university, _course]) {
+    for (final c in [_linkedin, _phone, _university, _course, _cpf]) {
       c.dispose();
     }
     super.dispose();
@@ -230,8 +236,11 @@ class _ProfileTabState extends State<ProfileTab> {
         'phone': _phone.text.trim(),
         'university': _university.text.trim(),
         'course': _course.text.trim(),
+        'ethnicity': _ethnicity,
+        if (_cpf.text.trim().isNotEmpty) 'cpf': _cpf.text.replaceAll(RegExp(r'\D'), ''),
         'shareContact': _share,
       });
+      _cpf.clear();
       session.setAccount(acc);
       if (mounted) showSnack(context, 'Perfil salvo');
     } catch (e) {
@@ -265,19 +274,50 @@ class _ProfileTabState extends State<ProfileTab> {
               : 'Use o link do perfil: https://www.linkedin.com/in/…',
         ),
         const SizedBox(height: 12),
-        TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone / WhatsApp')),
+        EthnicityField(value: _ethnicity, onChanged: (v) => setState(() => _ethnicity = v)),
+        const SizedBox(height: 12),
+        TextFormField(
+          controller: _course,
+          decoration: const InputDecoration(labelText: 'Curso *'),
+          validator: (v) => (v == null || v.trim().length < 2) ? 'Informe seu curso' : null,
+        ),
+        const SizedBox(height: 12),
+        if (acc.participant?.hasCpf ?? false)
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.badge_outlined),
+            title: Text('CPF informado'),
+            subtitle: Text('Guardado criptografado. Para corrigir, fale com a organização.'),
+          )
+        else ...[
+          TextFormField(
+            controller: _cpf,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'CPF *',
+              hintText: '000.000.000-00',
+              helperText: 'Pode ser informado uma vez; fica guardado criptografado.',
+            ),
+            validator: (v) => cpfValid(v) ? null : 'CPF inválido',
+          ),
+          const SizedBox(height: 12),
+        ],
+        TextFormField(
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Telefone / WhatsApp *'),
+          validator: (v) => (v == null || v.replaceAll(RegExp(r'\D'), '').length < 8) ? 'Telefone inválido' : null,
+        ),
         const SizedBox(height: 12),
         TextFormField(controller: _university, decoration: const InputDecoration(labelText: 'Universidade')),
-        const SizedBox(height: 12),
-        TextFormField(controller: _course, decoration: const InputDecoration(labelText: 'Curso')),
         const SizedBox(height: 12),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: _share,
           onChanged: (v) => setState(() => _share = v),
-          title: const Text('Compartilhar meu contato com as empresas'),
-          subtitle: const Text('Quando uma empresa ler seu QR no estande, ela recebe e-mail, telefone e LinkedIn. '
-              'Desligado, ela vê só seu nome e curso.'),
+          title: const Text('Compartilhar meus dados com as empresas'),
+          subtitle: const Text('Quando uma empresa ler seu QR no estande, ela recebe e-mail, telefone e LinkedIn, e as '
+              'empresas autorizadas pela organização recebem seus dados no mailing do evento. Desligado, ela vê só seu nome e curso.'),
         ),
         const SizedBox(height: 16),
         BusyButton(label: 'Salvar', onPressed: _save),

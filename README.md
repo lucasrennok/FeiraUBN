@@ -111,7 +111,8 @@ Outros cuidados:
 - Sessão por token opaco, guardado só como SHA-256.
 - Login que não revela se o e-mail existe.
 - Rate limit em login e cadastro.
-- O CPF não é armazenado (só um HMAC, para vincular a inscrição do Sympla).
+- CPF guardado de duas formas: um HMAC (para achar e vincular a inscrição do Sympla) e uma cópia cifrada com AES-256-GCM (chave derivada de `PII_SECRET` por HKDF), que só é decifrada na hora de gerar o mailing. A API nunca devolve o CPF ao app. **Não troque `PII_SECRET` depois de ir para produção**: os CPFs já cifrados deixariam de abrir.
+- Etnia (raça/cor, categorias do IBGE) é dado sensível (LGPD art. 11): autodeclarada, com opção "Prefiro não informar", e coberta por consentimento específico no Termo de Aceite.
 - CNPJ validado pelos dígitos verificadores.
 - LinkedIn aceito só com domínio `linkedin.com`.
 - Exportação CSV protegida contra injeção de fórmulas.
@@ -128,7 +129,11 @@ Nada no `fair-monitor` precisa ser alterado.
 | **Estandes** do fair-monitor | `POST /staff/integrations/fair-monitor/import-stands` | As 25 empresas viram empresas aprovadas, com o token do estande. |
 | **Visitas** no fair-monitor | `FAIR_MONITOR_URL` | Cada leitura de QR de uma empresa vira visita no fair-monitor, então relatório, CSV, prêmios, sorteio e panorama continuam funcionando lá. O envio roda em segundo plano (a resposta ao estande não espera). Se falhar, a leitura não se perde: dá para reenviar com `POST /staff/integrations/fair-monitor/retry`. **O fair-monitor precisa estar com `VISITS_OPEN=1`**; com a captura fechada ele recusa (HTTP 410) e as leituras ficam `failed` até você reabrir e rodar o reenvio. |
 
-**Vínculo da inscrição.** Quem já se inscreveu pelo Sympla e cria a conta no app com o mesmo e-mail precisa informar o CPF. Ele é comparado ao HMAC importado. Se conferir, a conta herda o número da inscrição e o histórico.
+**Cadastro do participante.** Campos obrigatórios: nome, etnia, curso, e-mail, CPF (com dígitos verificadores) e telefone; universidade e LinkedIn são opcionais. Um CPF só pode ter uma conta.
+
+**Vínculo da inscrição.** Quem já se inscreveu pelo Sympla e cria a conta no app com o mesmo e-mail tem o CPF comparado ao HMAC importado. Se conferir, a conta herda o número da inscrição e o histórico; se não conferir, o cadastro é recusado.
+
+**Mailing do evento.** O staff exporta todos os participantes (nome, etnia, curso, e-mail, CPF, telefone e mais). Empresas só exportam o mailing se a organização liberar em *Empresas → Permissões de mailing* (checkbox por empresa; toda empresa começa sem permissão), e recebem apenas quem autorizou compartilhar os dados com as empresas.
 
 **Teste ponta a ponta feito com o fair-monitor real:**
 1. A API importou os 25 estandes e os inscritos.
@@ -143,11 +148,11 @@ Nada no `fair-monitor` precisa ser alterado.
 | `POST /auth/login` | todos | `{login, password}` (e-mail ou usuário) → `{token, account}`; `account.termsAccepted` diz se falta aceitar o termo |
 | `GET /auth/terms` | público | texto e versão do Termo de Aceite |
 | `GET /me/terms` · `POST /me/terms/accept` | logado | ver/aceitar o termo (sem aceite, as demais rotas respondem `403 terms_required`) |
-| `POST /auth/register/participant` | público | cadastro (`cpf` só quando pedido, para vincular ao Sympla) |
+| `POST /auth/register/participant` | público | cadastro: `name, ethnicity, course, email, cpf, phone` obrigatórios; `university` opcional |
 | `POST /auth/register/company` | público | solicitação de empresa (fica `pending`) |
 | `POST /auth/logout` · `GET /me` · `POST /me/password` | logado | sessão e conta |
 | `GET /me/qr` · `POST /me/qr/rotate` | participante | QR de entrada / gerar novo |
-| `PATCH /me/profile` | participante | LinkedIn, telefone, curso, consentimento |
+| `PATCH /me/profile` | participante | LinkedIn, telefone, curso, etnia, consentimento; `cpf` uma única vez (contas antigas) |
 | `GET /me/activity` | participante | entradas e estandes que leram o QR |
 | `GET /me/stands` · `PUT /me/stands/:companyId` | participante | mapa: estandes, visita confirmada e anotações pessoais |
 | `GET /me/missions` | participante | missões com progresso e prêmio retirado |
@@ -157,10 +162,11 @@ Nada no `fair-monitor` precisa ser alterado.
 | `GET /company/interests` · `PATCH`/`DELETE /company/interests/:id` | empresa | lista de interesse (com "já premiado" e quem leu), notas |
 | `GET`/`POST /company/members` · `PATCH /company/members/:id` · `POST /company/members/:id/password` | conta principal da empresa | funcionários: cadastrar, desativar/reativar, nova senha |
 | `GET`/`POST /company/raffles` | empresa | sorteios (`{title, prize, count}`) e histórico |
-| `POST /company/exports` | empresa | `{format: xlsx\|csv}` → arquivo em base64 + senha (só nesta resposta) |
+| `POST /company/exports` | empresa | `{format: xlsx\|csv, dataset: interests\|participants}` → arquivo em base64 + senha (só nesta resposta). `participants` = mailing do evento, só com permissão (403 `mailing_not_allowed`) |
 | `GET`/`PATCH /company/profile` | empresa | descrição, site, telefone |
 | `GET /staff/companies?status=` | staff | solicitações e empresas |
 | `POST /staff/companies/:id/approve` · `/reject` | staff | aprovar ou recusar (recusa exige motivo) |
+| `PUT /staff/companies/mailing-access` | staff | `{companyIds: [...]}`: lista final de empresas aprovadas que podem exportar o mailing (as demais perdem a permissão) |
 | `POST /staff/companies` · `PATCH /staff/companies/:id` · `POST /staff/companies/:id/accounts` | staff | cadastrar empresa **já aprovada** (com `account: {email, password}` opcional para criar o login da conta principal na mesma hora), editar (inclusive o token do fair-monitor) e dar login a empresas |
 | `POST /staff/checkins` | staff | QR na portaria (uma entrada por pessoa por dia) |
 | `GET`/`PUT /staff/event-days` | staff | dias da feira |

@@ -212,6 +212,11 @@ class ApiClient {
   Future<ExportFile> exportCompanyInterests(String format) async =>
       _exportFile(await _send('POST', '/company/exports', body: {'format': format}));
 
+  /// Mailing do evento (só para empresas que a organização liberou). Traz
+  /// apenas os participantes que autorizaram o compartilhamento.
+  Future<ExportFile> exportCompanyMailing(String format) async =>
+      _exportFile(await _send('POST', '/company/exports', body: {'format': format, 'dataset': 'participants'}));
+
   Future<ExportFile> exportStaff(String dataset, String format) async =>
       _exportFile(await _send('POST', '/staff/exports', body: {'dataset': dataset, 'format': format}));
 
@@ -235,6 +240,13 @@ class ApiClient {
   /// Staff cadastra uma empresa já aprovada (e, se pedir, o login dela).
   Future<Company> staffCreateCompany(Map<String, dynamic> data) async =>
       Company.fromJson((await _send('POST', '/staff/companies', body: data))['company']);
+
+  /// Salva quem pode exportar o mailing: a lista enviada é a lista final
+  /// (empresas fora dela perdem a permissão). Devolve as empresas aprovadas.
+  Future<List<Company>> setMailingAccess(List<int> companyIds) async {
+    final j = await _send('PUT', '/staff/companies/mailing-access', body: {'companyIds': companyIds});
+    return (j['companies'] as List).map((c) => Company.fromJson(c)).toList();
+  }
 
   Future<void> approveCompany(int id) => _send('POST', '/staff/companies/$id/approve', body: {});
   Future<void> rejectCompany(int id, String note) => _send('POST', '/staff/companies/$id/reject', body: {'note': note});

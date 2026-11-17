@@ -40,12 +40,16 @@ test('importa inscritos e estandes do banco do fair-monitor; participante reivin
   const vitrine = await t.api('get', '/companies');
   assert.deepEqual(vitrine.body.companies.map((c) => c.name), ['Ambev', 'DHL']);
 
-  // Mesmo e-mail da inscrição: sem CPF pede o CPF; CPF errado recusa; certo vincula.
-  const base = { name: 'Maria', email: 'maria@sympla.dev', password: 'senha12345', acceptTerms: true };
+  // Mesmo e-mail da inscrição: CPF é obrigatório; CPF errado recusa; certo vincula.
+  const base = {
+    name: 'Maria', email: 'maria@sympla.dev', password: 'senha12345', acceptTerms: true,
+    ethnicity: 'preta', phone: '(19) 98888-0000', course: 'Direito',
+  };
   const noCpf = await t.api('post', '/auth/register/participant').send(base);
-  assert.equal(noCpf.status, 409);
-  assert.equal(noCpf.body.error, 'roster_claim_requires_cpf');
-  const wrong = await t.api('post', '/auth/register/participant').send({ ...base, cpf: '111.111.111-11' });
+  assert.equal(noCpf.status, 400);
+  const invalid = await t.api('post', '/auth/register/participant').send({ ...base, cpf: '111.111.111-11' });
+  assert.equal(invalid.status, 400);
+  const wrong = await t.api('post', '/auth/register/participant').send({ ...base, cpf: '529.982.247-25' });
   assert.equal(wrong.status, 403);
   const ok = await t.api('post', '/auth/register/participant').send({ ...base, cpf: '123.456.789-09' });
   assert.equal(ok.status, 201, JSON.stringify(ok.body));

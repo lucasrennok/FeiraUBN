@@ -5,7 +5,7 @@
 // consentimento, conta, QR) nunca é apagado por uma nova importação.
 const { readFairMonitorRoster, readFairMonitorStands } = require('../integrations/fairMonitor');
 const { readBigQueryRoster } = require('../integrations/bigquery');
-const { cpfHash } = require('../security/crypto');
+const { cpfHash, cpfDigits, encryptPii } = require('../security/crypto');
 
 function clean(v, max = 300) {
   const s = String(v == null ? '' : v).trim();
@@ -44,6 +44,7 @@ function rosterService({ models, config, sequelize, fairMonitor }) {
             course: clean(raw.course, 200),
             rosterLinkedinUrl: clean(raw.linkedin, 300),
             cpfHash: cpfHash(config.piiSecret, raw.cpf),
+            cpfEnc: encryptPii(config.piiSecret, cpfDigits(raw.cpf)),
           };
           const existing = await Participant.findOne({ where: { badgeId }, transaction });
           if (existing) {

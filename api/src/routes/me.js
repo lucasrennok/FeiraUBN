@@ -4,8 +4,8 @@ const { asyncHandler, parse, HttpError } = require('../middleware/http');
 const { requireAuth, requireSession } = require('../middleware/auth');
 const { TERMS_VERSION, termsView } = require('../legal/terms');
 const { recordTerms } = require('./auth');
-const { z, patchText, linkedinUrl, password } = require('./validators');
-const { verifyPassword, hashPassword } = require('../security/crypto');
+const { z, patchText, linkedinUrl, password, cpf, ethnicity } = require('./validators');
+const { verifyPassword, hashPassword, cpfHash, encryptPii } = require('../security/crypto');
 const { accountView, publicCompany } = require('./serializers');
 
 const profileSchema = z.object({
@@ -14,6 +14,10 @@ const profileSchema = z.object({
   course: patchText(200),
   linkedinUrl: linkedinUrl.optional().nullable(),
   shareContact: z.boolean().optional(),
+  ethnicity: ethnicity.optional(),
+  // Para contas antigas, sem CPF: pode ser informado uma vez. Depois, só a
+  // organização corrige (evita troca de identidade da inscrição).
+  cpf: cpf.optional(),
 });
 
 const standSchema = z.object({
@@ -22,7 +26,7 @@ const standSchema = z.object({
   wantToVisit: z.boolean().optional(),
 });
 
-function createMeRouter({ models, sessions, qr, missions, eventMap }) {
+function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
   const router = express.Router();
   const { Account, Participant, Company, Checkin, Interest, StandNote } = models;
 
@@ -82,8 +86,22 @@ function createMeRouter({ models, sessions, qr, missions, eventMap }) {
       const body = parse(profileSchema, req.body);
       const p = req.account.Participant;
       const patch = {};
-      for (const k of ['phone', 'university', 'course', 'linkedinUrl', 'shareContact']) {
+      for (const k of ['phone', 'university', 'course', 'linkedinUrl', 'shareContact', 'ethnicity']) {
         if (body[k] !== undefined) patch[k] = body[k];
+      }
+      if (body.cpf !== undefined) {
+        const hash = cpfHash(config.piiSecret, body.cpf);
+        if (p.cpfHash && p.cpfHash !== hash) {
+          throw new HttpError(409, 'cpf_locked', 'O CPF já foi informado. Para corrigir, fale com a organização.');
+        }
+        if (!p.cpfHash) {
+          const other = await Participant.findOne({ where: { cpfHash: hash } });
+          if (other && other.id !== p.id) throw new HttpError(409, 'cpf_in_use', 'Já existe um cadastro com este CPF');
+          patch.cpfHash = hash;
+        }
+        // Inscrição antiga do Sympla pode ter só o hash: guarda a cópia cifrada
+        // (o mesmo CPF) para ele aparecer no mailing.
+        if (!p.cpfEnc) patch.cpfEnc = encryptPii(config.piiSecret, body.cpf.replace(/\D/g, ''));
       }
       await p.update(patch);
       const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });

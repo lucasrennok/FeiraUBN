@@ -9,6 +9,7 @@ import '../shared/qr_scanner.dart';
 import '../shared/widgets.dart';
 import 'company_form_screen.dart';
 import 'dashboard_tab.dart';
+import 'mailing_access_screen.dart';
 import 'missions_admin.dart';
 
 class StaffHome extends StatefulWidget {
@@ -169,20 +170,29 @@ class _RequestsTabState extends State<_RequestsTab> {
     }
   }
 
+  Future<void> _mailing() async {
+    await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => const MailingAccessScreen()));
+    if (mounted) setState(() => _version++);
+  }
+
   @override
   Widget build(BuildContext context) {
     final api = context.read<Session>().api;
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-        child: SizedBox(
-          width: double.infinity,
-          child: FilledButton.tonalIcon(
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          FilledButton.tonalIcon(
             onPressed: _create,
             icon: const Icon(Icons.add_business_outlined),
             label: const Text('Cadastrar empresa (já aprovada)'),
           ),
-        ),
+          OutlinedButton.icon(
+            onPressed: _mailing,
+            icon: const Icon(Icons.lock_person_outlined),
+            label: const Text('Permissões de mailing'),
+          ),
+        ]),
       ),
       Padding(
         padding: const EdgeInsets.all(12),

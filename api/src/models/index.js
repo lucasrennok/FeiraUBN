@@ -9,6 +9,8 @@ const COMPANY_ROLES = ['owner', 'member'];
 const ACCOUNT_STATUS = ['active', 'pending', 'disabled'];
 const COMPANY_STATUS = ['pending', 'approved', 'rejected'];
 const MISSION_TYPES = ['stands_visited', 'specific_stands', 'checkin_days'];
+// Autodeclaração no padrão do IBGE, com a opção de não informar.
+const ETHNICITIES = ['branca', 'preta', 'parda', 'amarela', 'indigena', 'nao_informar'];
 
 function defineModels(sequelize) {
   const opts = (tableName, extra = {}) => ({ tableName, underscored: true, ...extra });
@@ -30,8 +32,13 @@ function defineModels(sequelize) {
       linkedinUrl: { type: DataTypes.STRING(300), allowNull: true },
       // LinkedIn que veio do formulário do Sympla (reescrito a cada importação).
       rosterLinkedinUrl: { type: DataTypes.STRING(300), allowNull: true },
-      // HMAC do CPF — nunca o CPF. Serve só para provar posse da inscrição.
+      // HMAC do CPF: busca e conferência da posse da inscrição.
       cpfHash: { type: DataTypes.STRING(64), allowNull: true },
+      // CPF cifrado (AES-256-GCM), para o mailing. Nunca sai sem decifrar no servidor.
+      cpfEnc: { type: DataTypes.TEXT, allowNull: true },
+      // Etnia/raça (autodeclaração, categorias do IBGE). Dado pessoal sensível
+      // (LGPD, art. 11): coletado com consentimento específico do termo.
+      ethnicity: { type: DataTypes.STRING(20), allowNull: true, validate: { isIn: [ETHNICITIES] } },
       // Consentimento (opt-in, LGPD): só quem marcou recebe e-mail/telefone/LinkedIn
       // nas empresas que lerem o QR. Sem escolha da pessoa, não compartilha.
       shareContact: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
@@ -63,6 +70,9 @@ function defineModels(sequelize) {
       // Posição do estande no mapa do evento, em fração da imagem (0 a 1).
       mapX: { type: DataTypes.FLOAT, allowNull: true, validate: { min: 0, max: 1 } },
       mapY: { type: DataTypes.FLOAT, allowNull: true, validate: { min: 0, max: 1 } },
+      // Permissão dada pelo staff para exportar o mailing completo do evento
+      // (todos os participantes que autorizaram o compartilhamento). Começa sem.
+      mailingAccess: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     },
     opts('companies', { indexes: [{ fields: ['status'] }, { fields: ['cnpj'] }] })
   );
@@ -304,4 +314,4 @@ function defineModels(sequelize) {
   };
 }
 
-module.exports = { defineModels, ROLES, ACCOUNT_STATUS, COMPANY_STATUS, COMPANY_ROLES, MISSION_TYPES };
+module.exports = { defineModels, ROLES, ACCOUNT_STATUS, COMPANY_STATUS, COMPANY_ROLES, MISSION_TYPES, ETHNICITIES };

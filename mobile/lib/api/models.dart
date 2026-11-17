@@ -11,6 +11,16 @@ String formatDateTime(DateTime? d) {
   return '${two(d.day)}/${two(d.month)} ${two(d.hour)}:${two(d.minute)}';
 }
 
+/// Etnia (raça/cor) nas categorias do IBGE. Chave enviada à API -> rótulo.
+const Map<String, String> ethnicities = {
+  'branca': 'Branca',
+  'preta': 'Preta',
+  'parda': 'Parda',
+  'amarela': 'Amarela',
+  'indigena': 'Indígena',
+  'nao_informar': 'Prefiro não informar',
+};
+
 class Participant {
   final int id;
   final int? badgeId;
@@ -21,8 +31,14 @@ class Participant {
   final String? course;
   final String? linkedinUrl;
   final bool shareContact;
+  /// Autodeclaração (categorias do IBGE); veja [ethnicities].
+  final String? ethnicity;
+  /// O CPF nunca volta da API; só se ele já foi informado.
+  final bool hasCpf;
 
   Participant({
+    this.ethnicity,
+    this.hasCpf = false,
     required this.id,
     this.badgeId,
     required this.name,
@@ -44,6 +60,8 @@ class Participant {
         course: j['course'] as String?,
         linkedinUrl: j['linkedinUrl'] as String?,
         shareContact: j['shareContact'] == true,
+        ethnicity: j['ethnicity'] as String?,
+        hasCpf: j['hasCpf'] == true,
       );
 
   String get subtitle => [course, university].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
@@ -67,8 +85,11 @@ class Company {
   /// Posição do estande no mapa (0 a 1 da largura/altura da planta).
   final double? mapX;
   final double? mapY;
+  /// Permissão (dada pela organização) de exportar o mailing do evento.
+  final bool mailingAccess;
 
   Company({
+    this.mailingAccess = false,
     this.mapX,
     this.mapY,
     required this.id,
@@ -104,6 +125,7 @@ class Company {
         createdAt: _date(j['createdAt']),
         mapX: _double(j['mapX']),
         mapY: _double(j['mapY']),
+        mailingAccess: j['mailingAccess'] == true,
       );
 
   bool get onMap => mapX != null && mapY != null;

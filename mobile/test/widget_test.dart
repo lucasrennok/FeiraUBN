@@ -2,12 +2,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubn_app/api/models.dart';
 import 'package:ubn_app/state/scan_queue.dart';
 import 'package:ubn_app/ui/auth/register_company_screen.dart';
+import 'package:ubn_app/ui/auth/register_participant_screen.dart';
 
 void main() {
   test('CNPJ: dígitos verificadores', () {
     expect(cnpjValid('11.222.333/0001-81'), isTrue);
     expect(cnpjValid('11.222.333/0001-82'), isFalse);
     expect(cnpjValid('00000000000000'), isFalse);
+  });
+
+  test('CPF: dígitos verificadores (mesma regra da API)', () {
+    expect(cpfValid('529.982.247-25'), isTrue);
+    expect(cpfValid('52998224725'), isTrue);
+    expect(cpfValid('529.982.247-24'), isFalse);
+    expect(cpfValid('111.111.111-11'), isFalse);
+    expect(cpfValid('1234'), isFalse);
+    expect(cpfValid(null), isFalse);
+  });
+
+  test('Cadastro: etnia, CPF informado e permissão de mailing', () {
+    final p = Participant.fromJson({'id': 1, 'name': 'Ana', 'ethnicity': 'parda', 'hasCpf': true});
+    expect(ethnicities[p.ethnicity], 'Parda');
+    expect(p.hasCpf, isTrue);
+    expect(Participant.fromJson({'id': 2, 'name': 'Bia'}).hasCpf, isFalse);
+    expect(Company.fromJson({'id': 3, 'name': 'X', 'mailingAccess': true}).mailingAccess, isTrue);
+    // Empresa nova (ou resposta antiga, sem o campo): sem permissão.
+    expect(Company.fromJson({'id': 4, 'name': 'Y'}).mailingAccess, isFalse);
   });
 
   test('Account.fromJson lê participante e empresa', () {

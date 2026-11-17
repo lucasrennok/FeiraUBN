@@ -74,10 +74,65 @@ function qrLookupHash(secret, payload) {
   return hmac(secret, payload);
 }
 
-// ── CPF: só HMAC, para provar posse da inscrição importada ──────────────────
+// ── CPF ─────────────────────────────────────────────────────────────────────
+// Guardado de duas formas:
+//   - cpf_hash: HMAC, para busca e para conferir a posse da inscrição;
+//   - cpf_enc: cifrado com AES-256-GCM, para aparecer no mailing (CSV/Excel).
+// A chave de cifra é derivada do PII_SECRET (HKDF). Trocar o PII_SECRET torna
+// os CPFs já gravados ilegíveis: gere uma vez e guarde.
 function cpfDigits(raw) {
   const d = String(raw || '').replace(/\D/g, '');
   return d.length === 11 ? d : null;
+}
+
+/** Dígitos verificadores do CPF (rejeita também 000.000.000-00 etc.). */
+function cpfValid(raw) {
+  const d = cpfDigits(raw);
+  if (!d || /^(\d)\1{10}$/.test(d)) return false;
+  const check = (len) => {
+    let sum = 0;
+    for (let i = 0; i < len; i += 1) sum += Number(d[i]) * (len + 1 - i);
+    const r = (sum * 10) % 11;
+    return (r === 10 ? 0 : r) === Number(d[len]);
+  };
+  return check(9) && check(10);
+}
+
+function formatCpf(raw) {
+  const d = cpfDigits(raw);
+  return d ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : null;
+}
+
+/** ***.456.789-** : o suficiente para a pessoa reconhecer o próprio CPF. */
+function maskCpf(raw) {
+  const d = cpfDigits(raw);
+  return d ? `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**` : null;
+}
+
+function piiKey(secret) {
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(String(secret)), Buffer.from('ubn-app'), Buffer.from('pii-encryption-v1'), 32));
+}
+
+/** Cifra um dado pessoal (AES-256-GCM, IV aleatório). Formato: v1.<base64url>. */
+function encryptPii(secret, plain) {
+  if (plain == null || plain === '') return null;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', piiKey(secret), iv);
+  const ct = Buffer.concat([cipher.update(String(plain), 'utf8'), cipher.final()]);
+  return `v1.${Buffer.concat([iv, cipher.getAuthTag(), ct]).toString('base64url')}`;
+}
+
+/** Decifra; devolve null se o dado foi adulterado ou a chave mudou. */
+function decryptPii(secret, token) {
+  if (!token || !String(token).startsWith('v1.')) return null;
+  try {
+    const raw = Buffer.from(String(token).slice(3), 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', piiKey(secret), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
+  } catch (_err) {
+    return null;
+  }
 }
 
 function cpfHash(secret, raw) {
@@ -130,5 +185,10 @@ module.exports = {
   qrLookupHash,
   cpfDigits,
   cpfHash,
+  cpfValid,
+  formatCpf,
+  maskCpf,
+  encryptPii,
+  decryptPii,
   safeEqualHex,
 };

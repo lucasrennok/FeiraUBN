@@ -14,7 +14,16 @@
 // senha, hash de CPF, tokens ou dados internos.
 const XlsxPopulate = require('xlsx-populate');
 const { ZipWriter, Uint8ArrayWriter, TextReader, configure } = require('@zip.js/zip.js');
-const { generateExportPassword } = require('../security/crypto');
+const { generateExportPassword, decryptPii, formatCpf } = require('../security/crypto');
+
+const ETHNICITY_LABELS = {
+  branca: 'Branca',
+  preta: 'Preta',
+  parda: 'Parda',
+  amarela: 'Amarela',
+  indigena: 'Indígena',
+  nao_informar: 'Prefiro não informar',
+};
 const { participantForCompany } = require('./scans');
 
 configure({ useWebWorkers: false });
@@ -123,10 +132,15 @@ function exportService({ models, config }) {
     return { columns, rows: data, base: 'interessados', sheet: 'Interessados' };
   }
 
-  /** Todos os participantes (organização do evento). */
-  async function allParticipants() {
+  /**
+   * Mailing completo do evento: nome, etnia, curso, e-mail, CPF e telefone,
+   * mais universidade, LinkedIn e participação. Nunca credenciais.
+   * `onlyConsenting`: só quem autorizou compartilhar com as empresas (usado
+   * quando quem exporta é uma empresa com permissão de mailing).
+   */
+  async function allParticipants({ onlyConsenting = false } = {}) {
     const [people, accounts, checkins, interests] = await Promise.all([
-      Participant.findAll({ order: [['name', 'ASC']] }),
+      Participant.findAll({ where: onlyConsenting ? { shareContact: true } : {}, order: [['name', 'ASC']] }),
       Account.findAll({ where: { role: 'participant' }, attributes: ['participantId'], raw: true }),
       Checkin.findAll({ attributes: ['participantId', 'day'], raw: true }),
       Interest.findAll({ attributes: ['participantId'], raw: true }),
@@ -137,25 +151,33 @@ function exportService({ models, config }) {
     const stands = new Map();
     interests.forEach((i) => stands.set(i.participantId, (stands.get(i.participantId) || 0) + 1));
     const columns = [
+      { key: 'id', label: 'ID do participante', width: 12 },
       { key: 'badgeId', label: 'Inscrição', width: 10 },
       { key: 'name', label: 'Nome', width: 30 },
+      { key: 'ethnicity', label: 'Etnia', width: 16 },
+      { key: 'course', label: 'Curso', width: 26 },
       { key: 'email', label: 'E-mail', width: 30 },
+      { key: 'cpf', label: 'CPF', width: 16 },
       { key: 'phone', label: 'Telefone', width: 18 },
       { key: 'university', label: 'Universidade', width: 24 },
-      { key: 'course', label: 'Curso', width: 26 },
       { key: 'linkedin', label: 'LinkedIn', width: 36 },
       { key: 'shareContact', label: 'Compartilha contato com empresas', width: 14 },
       { key: 'hasApp', label: 'Conta no app', width: 10 },
+      { key: 'registeredAt', label: 'Cadastro em', width: 18 },
       { key: 'daysPresent', label: 'Dias presentes', width: 10 },
       { key: 'standsVisited', label: 'Estandes visitados', width: 10 },
     ];
     const data = people.map((p) => ({
+      id: p.id,
       badgeId: p.badgeId,
       name: p.name,
+      ethnicity: p.ethnicity ? ETHNICITY_LABELS[p.ethnicity] : '',
+      course: p.course,
       email: p.email,
+      cpf: formatCpf(decryptPii(config.piiSecret, p.cpfEnc)) || '',
       phone: p.phone,
       university: p.university,
-      course: p.course,
+      registeredAt: when(p.createdAt),
       linkedin: p.linkedinUrl || p.rosterLinkedinUrl,
       shareContact: yesNo(p.shareContact),
       hasApp: yesNo(hasApp.has(p.id)),
@@ -221,6 +243,8 @@ function exportService({ models, config }) {
     let dataset;
     if (kind === 'company-interests') dataset = await companyInterests(companyId);
     else if (kind === 'participants') dataset = await allParticipants();
+    // Empresa com permissão de mailing: só quem autorizou o compartilhamento.
+    else if (kind === 'company-mailing') dataset = await allParticipants({ onlyConsenting: true });
     else dataset = await allInterests();
     const out = await build(dataset, format);
     await ExportLog.create({ dataset: kind, format, rows: out.rows, accountId: account.id, companyId: companyId || null });
@@ -230,4 +254,4 @@ function exportService({ models, config }) {
   return { run, companyInterests, allParticipants, allInterests, build };
 }
 
-module.exports = { exportService, csvCell, toCsv, FORMATS };
+module.exports = { exportService, csvCell, toCsv, FORMATS, ETHNICITY_LABELS };

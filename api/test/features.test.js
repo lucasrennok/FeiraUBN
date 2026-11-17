@@ -347,7 +347,7 @@ test('exportação: Excel e CSV com senha, sem credenciais e respeitando o conse
   const s = await t.api('post', '/staff/exports', staff).send({ dataset: 'participants', format: 'xlsx' });
   const all = JSON.stringify(await decryptXlsx(s.body.data, s.body.password));
   assert.match(all, /Reservada Contato/);
-  assert.doesNotMatch(all, /scrypt\$|cpf/i);
+  assert.doesNotMatch(all, /scrypt\$|password|senha/i);
   const si = await t.api('post', '/staff/exports', staff).send({ dataset: 'interests', format: 'csv' });
   assert.equal(si.status, 200);
 
@@ -406,4 +406,94 @@ test('exportação da empresa traz ID do participante, nome, e-mail e horário d
   assert.equal(row[1], 'Pessoa Colunas');
   assert.equal(row[2], p.email);
   assert.match(row[3], /^\d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}$/);
+});
+
+// ── Cadastro completo e permissão de mailing ───────────────────────────────
+
+test('cadastro exige nome, etnia, curso, e-mail, CPF e telefone; CPF fica cifrado', async () => {
+  const base = {
+    name: 'Cadastro Completo', email: 'completo@test.dev', password: 'senha12345', acceptTerms: true,
+    ethnicity: 'indigena', course: 'Medicina', phone: '(19) 97777-0000', cpf: t.randomCpf(),
+  };
+  for (const missing of ['ethnicity', 'course', 'phone', 'cpf']) {
+    const { [missing]: _drop, ...body } = base;
+    const r = await t.api('post', '/auth/register/participant').send({ ...body, email: `sem-${missing}@test.dev` });
+    assert.equal(r.status, 400, `${missing} deveria ser obrigatório`);
+  }
+  assert.equal((await t.api('post', '/auth/register/participant').send({ ...base, ethnicity: 'outra' })).status, 400);
+
+  const ok = await t.api('post', '/auth/register/participant').send(base);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const me = ok.body.account.participant;
+  assert.equal(me.ethnicity, 'indigena');
+  assert.equal(me.hasCpf, true);
+  assert.equal(me.cpf, undefined); // o CPF nunca volta para o app
+
+  // No banco: nada do CPF em texto puro.
+  const row = await t.ctx.models.Participant.findByPk(me.id, { raw: true });
+  assert.ok(row.cpfEnc.startsWith('v1.'));
+  assert.ok(!JSON.stringify(row).includes(base.cpf));
+
+  // Um CPF, uma conta.
+  const dup = await t.api('post', '/auth/register/participant').send({ ...base, email: 'outro@test.dev' });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.body.error, 'cpf_in_use');
+
+  // Etnia pode ser alterada no perfil; CPF não pode ser trocado por lá.
+  const tok = ok.body.token;
+  const upd = await t.api('patch', '/me/profile', tok).send({ ethnicity: 'nao_informar' });
+  assert.equal(upd.body.account.participant.ethnicity, 'nao_informar');
+  assert.equal((await t.api('patch', '/me/profile', tok).send({ cpf: t.randomCpf() })).body.error, 'cpf_locked');
+});
+
+test('mailing: staff libera empresas com checkbox; empresa exporta só quem consentiu', async () => {
+  const a = await approvedCompany('Mailing A');
+  const b = await approvedCompany('Mailing B');
+  const cpfYes = t.randomCpf();
+  const yes = await t.registerParticipant({ name: 'Consentiu Mailing', shareContact: true, ethnicity: 'preta', cpf: cpfYes, course: 'Economia' });
+  const no = await t.registerParticipant({ name: 'Nao Consentiu Mailing', shareContact: false });
+
+  // Toda empresa começa sem permissão.
+  assert.equal((await t.api('get', '/me', a.token)).body.account.company.mailingAccess, false);
+  const denied = await t.api('post', '/company/exports', a.token).send({ format: 'xlsx', dataset: 'participants' });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, 'mailing_not_allowed');
+
+  // Staff marca só a empresa A e salva.
+  const save = await t.api('put', '/staff/companies/mailing-access', staff).send({ companyIds: [a.id] });
+  assert.equal(save.status, 200, JSON.stringify(save.body));
+  assert.equal(save.body.companies.find((c) => c.id === a.id).mailingAccess, true);
+  assert.equal(save.body.companies.find((c) => c.id === b.id).mailingAccess, false);
+  assert.equal((await t.api('get', '/me', a.token)).body.account.company.mailingAccess, true);
+
+  const x = await t.api('post', '/company/exports', a.token).send({ format: 'xlsx', dataset: 'participants' });
+  assert.equal(x.status, 200, JSON.stringify(x.body));
+  const [header, ...rows] = await decryptXlsx(x.body.data, x.body.password);
+  for (const col of ['Nome', 'Etnia', 'Curso', 'E-mail', 'CPF', 'Telefone']) assert.ok(header.includes(col), col);
+  const flat = JSON.stringify(rows);
+  assert.match(flat, /Consentiu Mailing/);
+  assert.doesNotMatch(flat, /Nao Consentiu Mailing/); // sem consentimento, fora do mailing da empresa
+  const mine = rows.find((r) => r[header.indexOf('Nome')] === 'Consentiu Mailing');
+  assert.equal(mine[header.indexOf('CPF')], `${cpfYes.slice(0, 3)}.${cpfYes.slice(3, 6)}.${cpfYes.slice(6, 9)}-${cpfYes.slice(9)}`);
+  assert.equal(mine[header.indexOf('Etnia')], 'Preta');
+  assert.equal(mine[header.indexOf('Curso')], 'Economia');
+
+  // Empresa B continua bloqueada; a lista do staff é a lista final.
+  assert.equal((await t.api('post', '/company/exports', b.token).send({ format: 'csv', dataset: 'participants' })).status, 403);
+  await t.api('put', '/staff/companies/mailing-access', staff).send({ companyIds: [b.id] });
+  assert.equal((await t.api('post', '/company/exports', a.token).send({ format: 'csv', dataset: 'participants' })).status, 403);
+  assert.equal((await t.api('post', '/company/exports', b.token).send({ format: 'csv', dataset: 'participants' })).status, 200);
+
+  // Staff: mailing geral com todos (inclusive quem não consentiu com empresas).
+  const s = await t.api('post', '/staff/exports', staff).send({ dataset: 'participants', format: 'xlsx' });
+  const all = JSON.stringify(await decryptXlsx(s.body.data, s.body.password));
+  assert.match(all, /Nao Consentiu Mailing/);
+  void no;
+
+  // Empresa recusada perde a permissão; só staff altera permissões.
+  await t.api('post', `/staff/companies/${b.id}/reject`, staff).send({ note: 'teste de recusa' });
+  const list = await t.api('get', '/staff/companies?status=rejected', staff);
+  assert.equal(list.body.companies.find((c) => c.id === b.id).mailingAccess, false);
+  assert.equal((await t.api('put', '/staff/companies/mailing-access', a.token).send({ companyIds: [a.id] })).status, 403);
+  assert.equal((await t.api('put', '/staff/companies/mailing-access', staff).send({ companyIds: [b.id] })).status, 400);
 });

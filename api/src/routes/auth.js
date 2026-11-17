@@ -2,8 +2,8 @@
 const express = require('express');
 const { asyncHandler, parse, HttpError } = require('../middleware/http');
 const { requireAuth } = require('../middleware/auth');
-const { hashPassword, verifyPassword, DUMMY_HASH, cpfHash, safeEqualHex } = require('../security/crypto');
-const { z, email, password, optText, cnpj, website, acceptTerms } = require('./validators');
+const { hashPassword, verifyPassword, DUMMY_HASH, cpfHash, safeEqualHex, encryptPii } = require('../security/crypto');
+const { z, email, password, optText, cnpj, website, acceptTerms, cpf, ethnicity } = require('./validators');
 const { accountView } = require('./serializers');
 const { TERMS_VERSION, termsView } = require('../legal/terms');
 
@@ -22,11 +22,14 @@ const participantSchema = z.object({
   email,
   password,
   phone: optText(40),
+  // Cadastro do participante: nome, etnia, curso, e-mail, CPF e telefone são
+  // obrigatórios (vão para o mailing). Universidade é opcional.
+  phone: z.string().trim().min(8, 'informe o telefone com DDD').max(40),
   university: optText(200),
-  course: optText(200),
-  // Só necessário quando o e-mail já está na lista de inscritos do Sympla:
-  // prova que a inscrição é mesmo da pessoa.
-  cpf: optText(20),
+  course: z.string().trim().min(2, 'informe o curso').max(200),
+  // CPF: guardado cifrado (mailing) e como HMAC (busca e vínculo com o Sympla).
+  cpf,
+  ethnicity,
   // Consentimento explícito para as empresas receberem o contato. Ausente = não.
   shareContact: z.boolean().optional(),
   // Termo de Aceite de uso, armazenamento e compartilhamento (obrigatório).
@@ -90,44 +93,48 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
       }
 
       const account = await sequelize.transaction(async (transaction) => {
-        // Inscrito do Sympla com o mesmo e-mail e ainda sem conta: vincula, desde
-        // que o CPF confira. Assim a pessoa mantém o número do crachá e tudo que
-        // já foi registrado no fair-monitor.
-        let participant = null;
+        const hash = cpfHash(config.piiSecret, body.cpf);
+        const personal = {
+          phone: body.phone,
+          course: body.course,
+          ethnicity: body.ethnicity,
+          cpfHash: hash,
+          cpfEnc: encryptPii(config.piiSecret, body.cpf.replace(/\D/g, '')),
+          shareContact: body.shareContact === true,
+        };
+        // Inscrito do Sympla ainda sem conta: vincula, desde que o CPF confira.
+        // Assim a pessoa mantém o número do crachá e o que já foi registrado no
+        // fair-monitor. A inscrição é achada pelo e-mail ou, se o e-mail mudou,
+        // pelo próprio CPF.
         const rosterMatch = await Participant.findOne({
           where: { email: body.email, source: 'roster' },
           include: [{ model: Account, required: false }],
           transaction,
         });
-        if (rosterMatch && !rosterMatch.Account && rosterMatch.cpfHash) {
-          if (!body.cpf) {
-            throw new HttpError(409, 'roster_claim_requires_cpf', 'Encontramos sua inscrição. Informe seu CPF para confirmar que é você.');
-          }
-          if (!safeEqualHex(rosterMatch.cpfHash, cpfHash(config.piiSecret, body.cpf))) {
-            throw new HttpError(403, 'roster_claim_mismatch', 'O CPF não confere com a inscrição deste e-mail');
-          }
-          participant = rosterMatch;
+        if (rosterMatch && !rosterMatch.Account && rosterMatch.cpfHash && !safeEqualHex(rosterMatch.cpfHash, hash)) {
+          throw new HttpError(403, 'roster_claim_mismatch', 'O CPF não confere com a inscrição deste e-mail');
+        }
+        const sameCpf = await Participant.findAll({
+          where: { cpfHash: hash },
+          include: [{ model: Account, required: false }],
+          transaction,
+        });
+        // Um CPF, uma conta.
+        if (sameCpf.some((p) => p.Account)) {
+          throw new HttpError(409, 'cpf_in_use', 'Já existe uma conta com este CPF');
+        }
+        let participant =
+          (rosterMatch && !rosterMatch.Account && (rosterMatch.cpfHash || !sameCpf.length) ? rosterMatch : null) ||
+          sameCpf.find((p) => p.source === 'roster') ||
+          null;
+        if (participant) {
           await participant.update(
-            {
-              phone: participant.phone || body.phone,
-              university: participant.university || body.university,
-              course: participant.course || body.course,
-              shareContact: body.shareContact === true,
-            },
+            { ...personal, email: body.email, university: participant.university || body.university },
             { transaction }
           );
         } else {
           participant = await Participant.create(
-            {
-              name: body.name,
-              email: body.email,
-              phone: body.phone,
-              university: body.university,
-              course: body.course,
-              cpfHash: body.cpf ? cpfHash(config.piiSecret, body.cpf) : null,
-              shareContact: body.shareContact === true,
-              source: 'app',
-            },
+            { ...personal, name: body.name, email: body.email, university: body.university, source: 'app' },
             { transaction }
           );
         }

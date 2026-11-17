@@ -67,13 +67,29 @@ async function makeApp(overrides = {}, deps = {}) {
   async function registerParticipant(data = {}) {
     const n = crypto.randomBytes(4).toString('hex');
     // Senha aleatória por pessoa (sem credencial fixa no código de teste).
-    const body = { name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: crypto.randomBytes(12).toString('base64url'), acceptTerms: true, ...data };
+    const body = {
+      name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: crypto.randomBytes(12).toString('base64url'),
+      cpf: randomCpf(), ethnicity: 'parda', phone: '(19) 90000-0000', course: 'Engenharia',
+      acceptTerms: true, ...data,
+    };
     const res = await api('post', '/auth/register/participant').send(body);
     if (res.status !== 201) throw new Error(`register: ${res.status} ${JSON.stringify(res.body)}`);
     return { ...res.body, email: body.email };
   }
   const key = () => `k-${crypto.randomUUID()}`;
-  return { app, api, login, loginRaw, registerParticipant, key, fairMonitor, ctx: app.locals.ctx, close: app.locals.close };
+  return { app, api, login, loginRaw, registerParticipant, key, randomCpf, fairMonitor, ctx: app.locals.ctx, close: app.locals.close };
 }
 
-module.exports = { makeApp, fakeFairMonitor, DB_URL };
+/** CPF aleatório com dígitos verificadores válidos (só para testes). */
+function randomCpf() {
+  const d = Array.from({ length: 9 }, () => crypto.randomInt(10));
+  if (d.every((x) => x === d[0])) d[8] = (d[0] + 1) % 10;
+  for (const len of [9, 10]) {
+    const sum = d.slice(0, len).reduce((acc, x, i) => acc + x * (len + 1 - i), 0);
+    const r = (sum * 10) % 11;
+    d.push(r === 10 ? 0 : r);
+  }
+  return d.join('');
+}
+
+module.exports = { makeApp, fakeFairMonitor, DB_URL, randomCpf };

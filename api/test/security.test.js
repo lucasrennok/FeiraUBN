@@ -52,3 +52,16 @@ test('horário do aparelho absurdo é trocado por agora', () => {
   assert.equal(clientTime('não é data', now), now);
   assert.equal(clientTime('2026-10-20T14:00:00Z', now).toISOString(), '2026-10-20T14:00:00.000Z');
 });
+
+test('CPF: dígitos verificadores e cifra AES-GCM reversível só com a chave certa', () => {
+
+  assert.equal(c.cpfValid('123.456.789-09'), true);
+  assert.equal(c.cpfValid('123.456.789-00'), false);
+  assert.equal(c.cpfValid('111.111.111-11'), false);
+  const enc = c.encryptPii('segredo-de-teste-com-32-caracteres!!', '12345678909');
+  assert.ok(enc.startsWith('v1.') && !enc.includes('12345678909'));
+  assert.notEqual(enc, c.encryptPii('segredo-de-teste-com-32-caracteres!!', '12345678909')); // IV aleatório
+  assert.equal(c.decryptPii('segredo-de-teste-com-32-caracteres!!', enc), '12345678909');
+  assert.equal(c.decryptPii('outra-chave-qualquer-com-32-chars!!!', enc), null);
+  assert.equal(c.formatCpf('12345678909'), '123.456.789-09');
+});

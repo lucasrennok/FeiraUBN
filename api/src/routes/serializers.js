@@ -24,6 +24,7 @@ function companyForOwner(c) {
     contactName: c.contactName,
     contactEmail: c.contactEmail,
     contactPhone: c.contactPhone,
+    mailingAccess: Boolean(c.mailingAccess),
     reviewNote: c.status === 'rejected' ? c.reviewNote : null,
   };
 }
@@ -50,6 +51,10 @@ function participantForSelf(p) {
     university: p.university,
     course: p.course,
     linkedinUrl: p.linkedinUrl || p.rosterLinkedinUrl || null,
+    ethnicity: p.ethnicity || null,
+    // O CPF nunca volta para o app: só se ele já foi informado (com cópia
+    // cifrada, a que entra no mailing).
+    hasCpf: Boolean(p.cpfEnc),
     shareContact: p.shareContact,
     source: p.source,
   };

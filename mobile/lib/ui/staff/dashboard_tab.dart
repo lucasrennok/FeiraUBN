@@ -5,6 +5,7 @@ import '../../api/models.dart';
 import '../../state/session.dart';
 import '../shared/export_sheet.dart';
 import '../shared/widgets.dart';
+import 'mailing_access_screen.dart';
 import 'map_editor_screen.dart';
 
 /// Painel da organização (funcionalidade 6): empresas, participantes, faltas
@@ -75,12 +76,20 @@ class DashboardTab extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  leading: const Icon(Icons.lock_person_outlined),
+                  title: const Text('Permissões de mailing'),
+                  subtitle: const Text('Quais empresas podem exportar o mailing do evento'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MailingAccessScreen())),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   leading: const Icon(Icons.file_download_outlined),
-                  title: const Text('Exportar participantes'),
-                  subtitle: const Text('CSV ou Excel protegido por senha'),
+                  title: const Text('Exportar participantes (mailing completo)'),
+                  subtitle: const Text('Nome, etnia, curso, e-mail, CPF e telefone; CSV ou Excel com senha'),
                   onTap: () => runProtectedExport(
                     context,
-                    title: 'Exportar participantes',
+                    title: 'Exportar participantes (mailing completo)',
                     fetch: (format) => api.exportStaff('participants', format),
                   ),
                 ),
