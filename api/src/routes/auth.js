@@ -29,8 +29,6 @@ const participantSchema = z.object({
   // CPF: guardado cifrado (mailing) e como HMAC (busca e vínculo com o Sympla).
   cpf,
   ethnicity,
-  // Consentimento explícito para as empresas receberem o contato. Ausente = não.
-  shareContact: z.boolean().optional(),
   // Termo de Aceite de uso, armazenamento e compartilhamento (obrigatório).
   acceptTerms,
 });
@@ -54,7 +52,7 @@ async function recordTerms(models, account, context, transaction) {
   await models.TermsAcceptance.create({ accountId: account.id, version: TERMS_VERSION, acceptedAt: now, context }, { transaction });
 }
 
-function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) {
+function createAuthRouter({ models, sequelize, config, sessions, qr, limiter, qrDelivery }) {
   const router = express.Router();
   const { Account, Participant, Company } = models;
 
@@ -99,7 +97,8 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
           ethnicity: body.ethnicity,
           cpfHash: hash,
           cpfEnc: encryptPii(config.piiSecret, body.cpf.replace(/\D/g, '')),
-          shareContact: body.shareContact === true,
+          // Compartilhar com as empresas é condição do evento (Termo de Aceite).
+          shareContact: true,
         };
         // Inscrito do Sympla ainda sem conta: vincula, desde que o CPF confira.
         // Assim a pessoa mantém o número do crachá e o que já foi registrado no
@@ -145,6 +144,10 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter }) 
         await qr.issue(participant.id, { transaction });
         return created;
       });
+
+      // O cadastro já inclui o aceite do termo: manda o QR por e-mail (PNG +
+      // PDF), sem atrasar a resposta. É o único envio; depois, o app salva o QR.
+      await qrDelivery.sendOnce(account.participantId);
 
       const session = await sessions.create(account);
       res.status(201).json({ token: session.token, expiresAt: session.expiresAt, account: accountView(await loadAccount(account.id)) });

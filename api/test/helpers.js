@@ -39,6 +39,8 @@ async function makeApp(overrides = {}, deps = {}) {
       qrSecret: 'test-qr-secret-0123456789abcdef0123456789',
       piiSecret: 'test-pii-secret-0123456789abcdef012345678',
       bootstrapStaff: { email: 'staff@test.dev', password: 'staffpass123', name: 'Staff' },
+      // E-mails ficam em memória (t.mailer.sent), nada sai da máquina.
+      mail: { mode: 'memory', from: 'Feira UBN <teste@ubn.dev>' },
       ...overrides,
     },
     { fairMonitor }
@@ -77,7 +79,7 @@ async function makeApp(overrides = {}, deps = {}) {
     return { ...res.body, email: body.email };
   }
   const key = () => `k-${crypto.randomUUID()}`;
-  return { app, api, login, loginRaw, registerParticipant, key, randomCpf, fairMonitor, ctx: app.locals.ctx, close: app.locals.close };
+  return { app, api, login, loginRaw, registerParticipant, key, randomCpf, fairMonitor, ctx: app.locals.ctx, mailer: app.locals.ctx.mailer, close: app.locals.close };
 }
 
 /** CPF aleatório com dígitos verificadores válidos (só para testes). */

@@ -11,6 +11,7 @@ bq*.json
 api/node_modules/
 api/*.sqlite
 api/*.sqlite-*
+api/mail-outbox/
 
 # Flutter
 mobile/.dart_tool/

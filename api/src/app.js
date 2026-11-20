@@ -16,6 +16,8 @@ const { rosterService } = require('./services/roster');
 const { missionService, missionView } = require('./services/missions');
 const { raffleService } = require('./services/raffles');
 const { exportService } = require('./services/exports');
+const { createMailer } = require('./services/mailer');
+const { qrDeliveryService } = require('./services/qrDelivery');
 const { eventMapService } = require('./services/eventMap');
 const { fairMonitorClient } = require('./integrations/fairMonitor');
 const { hashPassword } = require('./security/crypto');
@@ -53,6 +55,9 @@ async function createApp(overrides = {}, deps = {}) {
   const raffles = raffleService({ models, sequelize });
   const exportsSvc = exportService({ models, config });
   const eventMap = eventMapService({ models });
+  const mailer = deps.mailer || createMailer(config.mail);
+  if (config.isProd && !mailer.enabled) console.warn('e-mail: SMTP não configurado; o QR Code não será enviado por e-mail (veja SMTP_URL no DEPLOY.md)');
+  const qrDelivery = qrDeliveryService({ models, qr, mailer });
 
   const app = express();
   if (config.trustProxy) app.set('trust proxy', Number(config.trustProxy) || config.trustProxy);
@@ -84,6 +89,7 @@ async function createApp(overrides = {}, deps = {}) {
 
   const ctx = {
     models, sequelize, config, sessions, qr, scans, dashboard, roster, missions, missionView, raffles, exportsSvc, eventMap,
+    mailer, qrDelivery,
     limiter: authLimiter, scanLimiter, exportLimiter,
   };
 
@@ -106,7 +112,10 @@ async function createApp(overrides = {}, deps = {}) {
   await bootstrapStaff({ models, config });
 
   app.locals.ctx = ctx;
-  app.locals.close = () => sequelize.close();
+  app.locals.close = async () => {
+    await mailer.idle();
+    await sequelize.close();
+  };
   return app;
 }
 

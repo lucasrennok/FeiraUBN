@@ -20,6 +20,23 @@ function list(v) {
     .filter(Boolean);
 }
 
+function mailConfig(env, isProd) {
+  const hasSmtp = Boolean(env.SMTP_URL || env.SMTP_HOST);
+  const mode = env.MAIL_MODE || (hasSmtp ? 'smtp' : isProd ? 'disabled' : 'outbox');
+  return {
+    mode,
+    url: env.SMTP_URL || '',
+    host: env.SMTP_HOST || '',
+    port: Number(env.SMTP_PORT) || 587,
+    // 465 = TLS direto; 587 = STARTTLS (padrão)
+    secure: bool(env.SMTP_SECURE, Number(env.SMTP_PORT) === 465),
+    user: env.SMTP_USER || '',
+    pass: env.SMTP_PASS || '',
+    from: env.MAIL_FROM || 'Feira UBN <nao-responda@feiraubn.local>',
+    outboxDir: env.MAIL_OUTBOX_DIR || './mail-outbox',
+  };
+}
+
 function loadConfig(env = process.env) {
   const nodeEnv = env.NODE_ENV || 'development';
   const isProd = nodeEnv === 'production';
@@ -58,6 +75,11 @@ function loadConfig(env = process.env) {
       password: env.BOOTSTRAP_STAFF_PASSWORD || '',
       name: env.BOOTSTRAP_STAFF_NAME || 'Organização UBN',
     },
+
+    // ── E-mail (QR Code de entrada) ───────────────────────────────────────
+    // Sem SMTP: em dev grava os e-mails em ./mail-outbox (.eml); em produção
+    // não envia (avisa no log). Veja src/services/mailer.js.
+    mail: mailConfig(env, isProd),
 
     // ── Integrações ───────────────────────────────────────────────────────
     roster: {
