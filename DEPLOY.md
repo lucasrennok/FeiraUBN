@@ -1,12 +1,12 @@
 # Deploy: GitHub + AWS
 
-Depois de configurado, todo `git push` na `main` faz duas coisas sozinho:
+Depois de configurado, todo `git push` na `master` faz duas coisas sozinho:
 
 - **CI:** roda os testes da API (SQLite e PostgreSQL) e compila o app Flutter (analyze, test e o APK para baixar).
 - **Deploy:** gera a imagem Docker da API e a coloca no ar na AWS.
 
 ```
-GitHub (push na main)
+GitHub (push na master)
    │  GitHub Actions ── OIDC (sem chave da AWS guardada no GitHub)
    ▼
 Amazon ECR (imagem da API) ──► EC2 (Docker: API + Caddy com HTTPS automático) ──► RDS PostgreSQL
@@ -33,9 +33,9 @@ App Flutter (APK) ── https://api.seu-dominio ──┘
    git add .
    git status        # confira: NÃO pode aparecer nenhum .env, *.sqlite ou node_modules
    git commit -m "App Feira UBN: API + app Flutter + deploy AWS"
-   git branch -M main
+   git branch -M master
    git remote add origin https://github.com/SEU_USUARIO/ubn-app.git
-   git push -u origin main
+   git push -u origin master
    ```
 
 3. Em **Actions**, o workflow **CI** já roda.
@@ -133,7 +133,25 @@ O app Android de produção só fala com HTTPS. O Caddy emite o certificado sozi
    sudo chmod 600 /opt/ubn/.env
    ```
 
-> ⚠️ **Guarde o `QR_SECRET` num lugar seguro.** Se ele mudar, todos os QR Codes já emitidos deixam de valer.
+> ⚠️ **Guarde o `QR_SECRET` e o `PII_SECRET` num lugar seguro.** Se o `QR_SECRET` mudar, todos os QR Codes já emitidos deixam de valer. Se o `PII_SECRET` mudar, os CPFs já cifrados não abrem mais no mailing.
+
+### 2.7.1 E-mail do QR Code (Amazon SES) — opcional, mas recomendado
+
+No cadastro, a API manda o QR Code de entrada para o e-mail do participante (imagem + PNG + PDF). Sem isso, o app continua funcionando e o participante salva o QR pelo próprio app.
+
+1. **Amazon SES → Configuration → Identities → Create identity**: verifique o **domínio** (registros DNS que o SES mostra) ou, para testar, um **endereço de e-mail**.
+2. **SMTP settings → Create SMTP credentials**: o SES gera um usuário e uma senha SMTP (guarde; a senha só aparece uma vez).
+3. No `/opt/ubn/.env` da EC2:
+
+   ```
+   SMTP_URL=smtp://USUARIO_SMTP:SENHA_SMTP@email-smtp.sa-east-1.amazonaws.com:587
+   MAIL_FROM=Feira UBN <nao-responda@seu-dominio.org>
+   ```
+
+   O endereço do `MAIL_FROM` precisa ser do domínio (ou o e-mail) verificado. Se a senha tiver `/`, `+` ou `=`, troque por `%2F`, `%2B` e `%3D` na URL.
+4. `sudo docker compose restart api`.
+5. Conta nova do SES começa no **sandbox**: só envia para e-mails verificados. Para mandar para os participantes, peça **Request production access** no console do SES (a AWS responde em cerca de 1 dia).
+
 
 ### 2.8 Deixar o GitHub entrar na AWS sem senha (OIDC)
 
@@ -213,7 +231,7 @@ sudo docker compose restart api           # reinicia a API (ex.: depois de edita
   - O encaminhamento de visitas precisa que o fair-monitor esteja num endereço público (`FAIR_MONITOR_URL=https://...`).
   - A importação pelo arquivo SQLite (`FAIR_MONITOR_DB_PATH`) só funciona com os dois na mesma máquina. Na nuvem, use a opção do BigQuery.
 - **Backups:** o RDS faz backup automático diário. Antes do evento, faça também um snapshot manual.
-- **Atualizar:** basta `git push` na `main`.
+- **Atualizar:** basta `git push` na `master`.
 - **Voltar uma versão:** em **Actions → Deploy API**, escolha uma execução antiga e use "Re-run all jobs".
 
 ## Depois da feira (para não pagar à toa)

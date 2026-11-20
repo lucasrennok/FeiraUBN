@@ -49,7 +49,7 @@ Sistema **separado** do `fair-monitor` (que continua intacto) com as funcionalid
 | Produção | **PostgreSQL** (recomendado: **Cloud SQL**, já que a UBN usa Google Cloud) | Na feira, dezenas de celulares (portarias e estandes) gravam ao mesmo tempo. O SQLite aceita um escritor por vez e fica preso a um arquivo numa VM. O Postgres tem concorrência real, backup gerenciado e réplicas. |
 | Não usar como banco do app | BigQuery | É um data warehouse: latência alta por consulta, cota de DML e sem chave única. Continua servindo como **fonte** dos inscritos e para análises depois do evento. |
 
-O ORM é o **Sequelize**: o mesmo código e as mesmas migrações rodam nos dois bancos. Trocar de banco é só trocar a `DATABASE_URL`. A suíte de testes foi executada em SQLite e em PostgreSQL 16 (18 testes passando em cada um).
+O ORM é o **Sequelize**: o mesmo código e as mesmas migrações rodam nos dois bancos. Trocar de banco é só trocar a `DATABASE_URL`. A suíte de testes roda em SQLite e em PostgreSQL 16 (40 testes passando em cada um).
 
 ## Rodar em localhost (Windows, PowerShell)
 
@@ -73,8 +73,18 @@ Logins criados pelo seed (senha `senha12345`):
 | `joao.acme` (usuário) | funcionário da Acme, cadastrado pela empresa |
 | `pendente@ubn.dev` | empresa aguardando aprovação |
 | `ana@ubn.dev` | participante |
+| `incompleto@ubn.dev` | participante de conta antiga, sem etnia, CPF e telefone: o app pede esses dados antes do termo |
 
-No primeiro login de cada conta o app mostra o **Termo de Aceite**. O seed também cria 3 missões e posiciona os 8 estandes no mapa (sem imagem de planta: aparece uma grade; o staff define a imagem em Painel → Mapa do evento).
+No primeiro login de cada conta o app mostra o **Termo de Aceite**. O seed também cria:
+- 120 participantes fictícios com conta e termo já aceito, todos com nome, e-mail, CPF e telefone diferentes (entram com `nome.sobrenome@example.com`, mesma senha);
+- 10 inscritos do Sympla sem conta no app (aparecem só no mailing do staff);
+- 3 missões e os 8 estandes posicionados no mapa (sem imagem de planta: aparece uma grade; o staff define a imagem em Painel → Mapa do evento). Nenhuma empresa começa com permissão de mailing.
+
+A Ana já tem uma entrada e 2 estandes visitados, que aparecem sozinhos no mapa dela.
+
+**E-mails em desenvolvimento.** Sem SMTP configurado, a API não envia nada: grava cada e-mail (por exemplo, o QR Code do cadastro) como arquivo `.eml` em `api/mail-outbox/`. Abra no Outlook ou no Thunderbird para ver o que o participante receberia. Para enviar de verdade, preencha `SMTP_URL` no `.env` (veja o `.env.example`).
+
+Para recriar o banco do zero (por exemplo, depois de mudar o seed): apague `api/dev.sqlite` e rode `npm run seed:dev` de novo.
 
 ```powershell
 # 2) App
@@ -103,7 +113,10 @@ O QR contém só `UBN1.` seguido de 43 caracteres, por exemplo `UBN1.H5m5bWsdQsb
 - **O banco não guarda o QR.** Ele guarda o nonce e `HMAC(QR_SECRET, conteúdo)`. Quem vazar o banco continua sem conseguir gerar QRs.
 - **Revogável.** Em "Gerar novo QR Code", o anterior para de funcionar na hora (celular perdido, print compartilhado).
 - **Só quem deve consegue ler.** Só funcionários (portaria) e empresas **aprovadas** (estandes) resolvem um QR na API. Qualquer falha responde o mesmo `404 qr_invalid`, para não revelar se o código existiu.
-- **Contato só com consentimento (opt-in).** A empresa que lê o QR vê nome, universidade e curso. E-mail, telefone e LinkedIn só chegam se a pessoa marcou "Compartilhar meu contato" no cadastro ou no perfil; sem escolha, não compartilha.
+- **Compartilhamento é condição do evento (Termo de Aceite v3).** A empresa que lê o QR recebe nome, universidade, curso, e-mail, telefone e LinkedIn. Não existe mais a opção "compartilhar meu contato": o termo avisa em destaque (LGPD art. 9º, § 3º) que participar implica compartilhar, e quem não aceita não participa.
+- **Sem termo atual, sem evento.** A portaria (`/staff/checkins`) e os estandes (`/company/scans`) recusam com `403 terms_not_accepted` o QR de quem não aceitou a versão atual do termo; a mensagem pede para a pessoa abrir o app e aceitar.
+- **QR por e-mail uma vez só.** A API manda **um** e-mail com o QR (no corpo, mais PNG e PDF anexos) logo depois do **primeiro aceite do Termo de Aceite**: no cadastro (que já inclui o aceite) ou, para contas antigas e cadastros completados depois, no primeiro login em que a pessoa aceita o termo. A coluna `participants.qr_emailed_at` garante que não sai de novo (nem com termo novo, novo login ou QR novo). Sem SMTP configurado nada é marcado, e o envio acontece no próximo primeiro aceite. No app, a aba QR Code salva o QR em imagem ou PDF a qualquer momento.
+- **Primeiro acesso em ordem.** Participante com dado obrigatório faltando (conta antiga ou importação incompleta) recebe `403 profile_incomplete` em tudo e o app mostra "Complete seu cadastro" (`POST /me/complete-profile`); depois vem o Termo de Aceite. Quem toca em "Não aceito" recebe um agradecimento e volta ao login; o QR só existe para quem tem cadastro completo e termo aceito.
 - **Print repassado não multiplica entradas.** A entrada é única por pessoa por dia, e o staff vê nome e curso para conferir.
 
 Outros cuidados:
@@ -129,11 +142,13 @@ Nada no `fair-monitor` precisa ser alterado.
 | **Estandes** do fair-monitor | `POST /staff/integrations/fair-monitor/import-stands` | As 25 empresas viram empresas aprovadas, com o token do estande. |
 | **Visitas** no fair-monitor | `FAIR_MONITOR_URL` | Cada leitura de QR de uma empresa vira visita no fair-monitor, então relatório, CSV, prêmios, sorteio e panorama continuam funcionando lá. O envio roda em segundo plano (a resposta ao estande não espera). Se falhar, a leitura não se perde: dá para reenviar com `POST /staff/integrations/fair-monitor/retry`. **O fair-monitor precisa estar com `VISITS_OPEN=1`**; com a captura fechada ele recusa (HTTP 410) e as leituras ficam `failed` até você reabrir e rodar o reenvio. |
 
-**Cadastro do participante.** Campos obrigatórios: nome, etnia, curso, e-mail, CPF (com dígitos verificadores) e telefone; universidade e LinkedIn são opcionais. Um CPF só pode ter uma conta.
+**Cadastro do participante.** Campos obrigatórios: nome, etnia, curso, e-mail, CPF (com dígitos verificadores) e telefone; universidade e LinkedIn são opcionais. Um CPF só pode ter uma conta. No perfil, os obrigatórios podem ser trocados, mas não apagados.
 
 **Vínculo da inscrição.** Quem já se inscreveu pelo Sympla e cria a conta no app com o mesmo e-mail tem o CPF comparado ao HMAC importado. Se conferir, a conta herda o número da inscrição e o histórico; se não conferir, o cadastro é recusado.
 
-**Mailing do evento.** O staff exporta todos os participantes (nome, etnia, curso, e-mail, CPF, telefone e mais). Empresas só exportam o mailing se a organização liberar em *Empresas → Permissões de mailing* (checkbox por empresa; toda empresa começa sem permissão), e recebem apenas quem autorizou compartilhar os dados com as empresas.
+**Mailing do evento.** O staff exporta todos os participantes (nome, etnia, curso, e-mail, CPF, telefone e mais), com a coluna "Aceitou o termo atual". Empresas só exportam o mailing se a organização liberar em *Empresas → Permissões de mailing* (checkbox por empresa; toda empresa começa sem permissão), e recebem todos os participantes que aceitaram o termo atual (inscritos do Sympla que nunca entraram no app ficam de fora).
+
+**Mapa do participante.** Um estande aparece como visitado sozinho quando a empresa lê o QR da pessoa (é a mesma informação da lista de interesse). Não há marcação manual de "visitado"; a pessoa só pode marcar "quero visitar" e escrever anotações.
 
 **Teste ponta a ponta feito com o fair-monitor real:**
 1. A API importou os 25 estandes e os inscritos.
@@ -151,10 +166,12 @@ Nada no `fair-monitor` precisa ser alterado.
 | `POST /auth/register/participant` | público | cadastro: `name, ethnicity, course, email, cpf, phone` obrigatórios; `university` opcional |
 | `POST /auth/register/company` | público | solicitação de empresa (fica `pending`) |
 | `POST /auth/logout` · `GET /me` · `POST /me/password` | logado | sessão e conta |
-| `GET /me/qr` · `POST /me/qr/rotate` | participante | QR de entrada / gerar novo |
-| `PATCH /me/profile` | participante | LinkedIn, telefone, curso, etnia, consentimento; `cpf` uma única vez (contas antigas) |
+| `GET /me/qr` · `POST /me/qr/rotate` | participante | QR de entrada / gerar novo (o anterior, inclusive o do e-mail do cadastro, para de valer) |
+| `GET /me/qr/file?format=png\|pdf` | participante | QR em arquivo (base64), para salvar ou imprimir |
+| `POST /me/complete-profile` | participante (antes do termo) | completa os obrigatórios que faltam: `ethnicity, course, phone` e `cpf` se ainda não houver |
+| `PATCH /me/profile` | participante | LinkedIn, telefone, curso, etnia; `cpf` uma única vez (contas antigas) |
 | `GET /me/activity` | participante | entradas e estandes que leram o QR |
-| `GET /me/stands` · `PUT /me/stands/:companyId` | participante | mapa: estandes, visita confirmada e anotações pessoais |
+| `GET /me/stands` · `PUT /me/stands/:companyId` | participante | mapa: estandes, `visited` automático (QR lido no estande), "quero visitar" e anotações |
 | `GET /me/missions` | participante | missões com progresso e prêmio retirado |
 | `GET /event/map` | logado | planta do evento e posição dos estandes |
 | `GET /companies` · `GET /companies/:id` | público | vitrine (só aprovadas) |
@@ -200,4 +217,4 @@ As leituras (`/staff/checkins` e `/company/scans`) são **idempotentes** pelo `c
 - **Sem confirmação de e-mail nem "esqueci a senha".** Recomendado antes da produção. Um staff pode criar a conta de novo, se preciso.
 - **Imagem Docker não foi construída** neste ambiente (sem acesso ao registry). O Dockerfile é padrão Node 22.
 - **Vulnerabilidades do `npm audit`** (`tar`, `@tootallnate/once`): vêm da cadeia de *build* do `sqlite3` e só rodam na instalação. Em produção com Postgres, dá para remover o `sqlite3` das dependências.
-- **Migrações:** a `001` cria o schema a partir dos models; a `002-melhorias-entrega-2.js` adiciona as colunas e tabelas da entrega 2 num banco que já existe (roda sozinha no boot do Docker ou com `npm run db:migrate`). Cada mudança futura vira um arquivo novo em `api/src/db/migrations/`.
+- **Migrações:** a `001` cria o schema a partir dos models; a `002-melhorias-entrega-2.js` adiciona as colunas e tabelas da entrega 2, a `003-cadastro-e-mailing.js` o CPF cifrado, a etnia e a permissão de mailing, e a `004-qr-email-unico.js` a marcação do e-mail do QR, sempre num banco que já existe (rodam sozinhas no boot do Docker ou com `npm run db:migrate`). Cada mudança futura vira um arquivo novo em `api/src/db/migrations/`.
