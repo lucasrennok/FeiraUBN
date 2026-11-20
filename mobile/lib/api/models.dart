@@ -30,15 +30,17 @@ class Participant {
   final String? university;
   final String? course;
   final String? linkedinUrl;
-  final bool shareContact;
   /// Autodeclaração (categorias do IBGE); veja [ethnicities].
   final String? ethnicity;
   /// O CPF nunca volta da API; só se ele já foi informado.
   final bool hasCpf;
+  /// Obrigatórios que faltam: ethnicity | course | phone | cpf.
+  final List<String> missingFields;
 
   Participant({
     this.ethnicity,
     this.hasCpf = false,
+    this.missingFields = const [],
     required this.id,
     this.badgeId,
     required this.name,
@@ -47,7 +49,6 @@ class Participant {
     this.university,
     this.course,
     this.linkedinUrl,
-    this.shareContact = false,
   });
 
   factory Participant.fromJson(Map<String, dynamic> j) => Participant(
@@ -59,9 +60,9 @@ class Participant {
         university: j['university'] as String?,
         course: j['course'] as String?,
         linkedinUrl: j['linkedinUrl'] as String?,
-        shareContact: j['shareContact'] == true,
         ethnicity: j['ethnicity'] as String?,
         hasCpf: j['hasCpf'] == true,
+        missingFields: (j['missingFields'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       );
 
   String get subtitle => [course, university].whereType<String>().where((s) => s.isNotEmpty).join(' · ');
@@ -158,6 +159,9 @@ class Account {
   final String? companyRole;
   /// Aceitou o Termo de Aceite na versão atual?
   final bool termsAccepted;
+  /// Participante com todos os obrigatórios preenchidos (nome, etnia, curso,
+  /// e-mail, CPF e telefone). Sem isso, o app pede os dados antes do termo.
+  final bool profileComplete;
   /// JSON original, guardado no aparelho para abrir o app sem internet.
   final Map<String, dynamic> raw;
 
@@ -166,6 +170,7 @@ class Account {
     this.jobTitle,
     this.companyRole,
     this.termsAccepted = true,
+    this.profileComplete = true,
     this.raw = const {},
     required this.id,
     required this.role,
@@ -190,6 +195,7 @@ class Account {
         companyRole: j['companyRole'] as String?,
         // Versões antigas da API não mandam o campo: não bloqueia o app.
         termsAccepted: j['termsAccepted'] != false,
+        profileComplete: j['profileComplete'] != false,
       );
 
   bool get isCompanyOwner => isCompany && companyRole != 'member';
@@ -269,23 +275,22 @@ class Terms {
 // ── Mapa do evento ─────────────────────────────────────────────────────────
 class StandInfo {
   final Company company;
-  /// A empresa leu o QR da pessoa no estande (visita confirmada).
+  /// A empresa leu o QR da pessoa no estande: é isso que marca o estande como
+  /// visitado (automático; não existe marcação manual).
   final DateTime? scannedAt;
-  final bool markedVisited;
   final bool wantToVisit;
   final String? note;
 
-  StandInfo({required this.company, this.scannedAt, this.markedVisited = false, this.wantToVisit = false, this.note});
+  StandInfo({required this.company, this.scannedAt, this.wantToVisit = false, this.note});
 
   factory StandInfo.fromJson(Map<String, dynamic> j) => StandInfo(
         company: Company.fromJson(j['company'] as Map<String, dynamic>),
         scannedAt: _date(j['scannedAt']),
-        markedVisited: j['markedVisited'] == true,
         wantToVisit: j['wantToVisit'] == true,
         note: j['note'] as String?,
       );
 
-  bool get visited => scannedAt != null || markedVisited;
+  bool get visited => scannedAt != null;
 }
 
 class EventMapData {
@@ -477,6 +482,15 @@ class ExportFile {
   final List<int> bytes;
 
   ExportFile({required this.fileName, required this.mimeType, required this.rows, required this.password, required this.bytes});
+}
+
+/// Arquivo baixado da API (ex.: QR Code em PNG ou PDF).
+class DownloadedFile {
+  final String fileName;
+  final String mimeType;
+  final List<int> bytes;
+
+  DownloadedFile({required this.fileName, required this.mimeType, required this.bytes});
 }
 
 class DashboardDay {

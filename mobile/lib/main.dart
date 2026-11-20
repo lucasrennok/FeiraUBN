@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'api/api_client.dart';
 import 'state/scan_queue.dart';
 import 'state/session.dart';
+import 'ui/auth/complete_profile_screen.dart';
 import 'ui/auth/login_screen.dart';
 import 'ui/company/company_home.dart';
 import 'ui/participant/participant_home.dart';
@@ -51,7 +52,10 @@ class RootRouter extends StatelessWidget {
     }
     final acc = session.account;
     if (acc == null) return const LoginScreen();
-    // Termo de Aceite: primeiro login (ou texto novo) antes de qualquer tela.
+    // Primeiro acesso: 1) participante completa os dados obrigatórios que
+    // faltam (conta antiga ou importação incompleta); 2) Termo de Aceite
+    // (também quando o texto muda). Sem os dois, nenhuma outra tela abre.
+    if (acc.isParticipant && !acc.profileComplete) return const CompleteProfileScreen();
     if (!acc.termsAccepted) return const TermsGateScreen();
     if (acc.isStaff) return const StaffHome();
     if (acc.isCompany) return acc.companyApproved ? const CompanyHome() : const CompanyPendingScreen();

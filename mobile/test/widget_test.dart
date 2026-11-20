@@ -28,6 +28,14 @@ void main() {
     expect(Company.fromJson({'id': 3, 'name': 'X', 'mailingAccess': true}).mailingAccess, isTrue);
     // Empresa nova (ou resposta antiga, sem o campo): sem permissão.
     expect(Company.fromJson({'id': 4, 'name': 'Y'}).mailingAccess, isFalse);
+
+    // Conta antiga: faltam dados obrigatórios; o app pede antes do termo.
+    final antiga = Account.fromJson({
+      'id': 5, 'role': 'participant', 'email': 'a@x.dev', 'termsAccepted': false, 'profileComplete': false,
+      'participant': {'id': 6, 'name': 'Antiga', 'missingFields': ['ethnicity', 'cpf']},
+    });
+    expect(antiga.profileComplete, isFalse);
+    expect(antiga.participant!.missingFields, ['ethnicity', 'cpf']);
   });
 
   test('Account.fromJson lê participante e empresa', () {
@@ -36,7 +44,7 @@ void main() {
       'role': 'participant',
       'email': 'a@b.dev',
       'status': 'active',
-      'participant': {'id': 7, 'name': 'Ana', 'badgeId': 1001, 'shareContact': true},
+      'participant': {'id': 7, 'name': 'Ana', 'badgeId': 1001},
       'company': null,
     });
     expect(p.isParticipant, isTrue);
@@ -77,6 +85,7 @@ void main() {
       'company': {'id': 1, 'name': 'Acme', 'status': 'approved', 'mapX': 0.2, 'mapY': 0.5},
     });
     expect(m.termsAccepted, isFalse);
+    expect(m.profileComplete, isTrue); // só participante tem cadastro a completar
     expect(m.isCompanyOwner, isFalse);
     expect(m.company!.onMap, isTrue);
     // Resposta antiga, sem o campo: não trava o app.
@@ -86,13 +95,19 @@ void main() {
   test('Mission calcula o progresso', () {
     final m = Mission.fromJson({'id': 1, 'title': 'Explorador', 'type': 'stands_visited', 'target': 4, 'current': 1, 'completed': false});
     expect(m.progress, 0.25);
+    // Visitado só quando a empresa leu o QR (sem marcação manual).
     final s = StandInfo.fromJson({
       'company': {'id': 2, 'name': 'X'},
       'scannedAt': null,
       'markedVisited': true,
     });
-    expect(s.visited, isTrue);
+    expect(s.visited, isFalse);
     expect(s.company.onMap, isFalse);
+    final lido = StandInfo.fromJson({
+      'company': {'id': 3, 'name': 'Y'},
+      'scannedAt': '2026-11-20T15:00:00.000Z',
+    });
+    expect(lido.visited, isTrue);
   });
 
   test('clientKey é único e no formato aceito pela API', () {
