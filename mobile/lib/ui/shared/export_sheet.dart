@@ -5,6 +5,20 @@ import 'package:share_plus/share_plus.dart';
 import '../../api/models.dart';
 import 'widgets.dart';
 
+/// Salva/compartilha um arquivo gerado no app. No celular abre o menu do
+/// sistema (salvar em Arquivos, Drive, WhatsApp...); no navegador, baixa.
+Future<void> saveFile(BuildContext context, {required List<int> bytes, required String fileName, required String mimeType}) async {
+  try {
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile.fromData(Uint8List.fromList(bytes), name: fileName, mimeType: mimeType)],
+      fileNameOverrides: [fileName],
+      subject: fileName,
+    ));
+  } catch (e) {
+    if (context.mounted) showSnack(context, 'Não foi possível salvar o arquivo: $e', error: true);
+  }
+}
+
 /// Exportação protegida por senha (CSV dentro de .zip AES-256, ou Excel com
 /// senha de abertura).
 ///
@@ -69,17 +83,8 @@ class _PasswordDialog extends StatelessWidget {
   const _PasswordDialog({required this.file});
   final ExportFile file;
 
-  Future<void> _share(BuildContext context) async {
-    try {
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile.fromData(Uint8List.fromList(file.bytes), name: file.fileName, mimeType: file.mimeType)],
-        fileNameOverrides: [file.fileName],
-        subject: file.fileName,
-      ));
-    } catch (e) {
-      if (context.mounted) showSnack(context, 'Não foi possível salvar o arquivo: $e', error: true);
-    }
-  }
+  Future<void> _share(BuildContext context) =>
+      saveFile(context, bytes: file.bytes, fileName: file.fileName, mimeType: file.mimeType);
 
   @override
   Widget build(BuildContext context) {

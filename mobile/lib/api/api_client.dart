@@ -125,7 +125,22 @@ class ApiClient {
 
   // ── Participante ─────────────────────────────────────────────────────────
   Future<String> myQr() async => (await _send('GET', '/me/qr'))['qr'] as String;
+  /// Gera um QR novo (o anterior, inclusive o do e-mail do cadastro, para de valer).
   Future<String> rotateQr() async => (await _send('POST', '/me/qr/rotate'))['qr'] as String;
+
+  /// QR Code de entrada em arquivo. `format`: png | pdf.
+  Future<DownloadedFile> qrFile(String format) async {
+    final j = await _send('GET', '/me/qr/file', query: {'format': format});
+    return DownloadedFile(
+      fileName: j['fileName'] as String,
+      mimeType: j['mimeType'] as String,
+      bytes: base64Decode(j['data'] as String),
+    );
+  }
+
+  /// Primeiro acesso com cadastro incompleto: manda os obrigatórios que faltam.
+  Future<Account> completeProfile(Map<String, dynamic> data) async =>
+      Account.fromJson((await _send('POST', '/me/complete-profile', body: data))['account']);
 
   Future<Account> updateProfile(Map<String, dynamic> data) async =>
       Account.fromJson((await _send('PATCH', '/me/profile', body: data))['account']);
@@ -141,10 +156,9 @@ class ApiClient {
     );
   }
 
-  Future<void> saveStandNote(int companyId, {String? note, bool? visited, bool? wantToVisit}) =>
+  Future<void> saveStandNote(int companyId, {String? note, bool? wantToVisit}) =>
       _send('PUT', '/me/stands/$companyId', body: {
         if (note != null) 'note': note,
-        if (visited != null) 'visited': visited,
         if (wantToVisit != null) 'wantToVisit': wantToVisit,
       });
 
@@ -213,7 +227,7 @@ class ApiClient {
       _exportFile(await _send('POST', '/company/exports', body: {'format': format}));
 
   /// Mailing do evento (só para empresas que a organização liberou). Traz
-  /// apenas os participantes que autorizaram o compartilhamento.
+  /// os participantes que aceitaram o Termo de Aceite atual.
   Future<ExportFile> exportCompanyMailing(String format) async =>
       _exportFile(await _send('POST', '/company/exports', body: {'format': format, 'dataset': 'participants'}));
 

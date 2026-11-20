@@ -5,8 +5,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../api/api_client.dart';
 import '../../api/models.dart';
 import '../../state/session.dart';
-import '../auth/register_participant_screen.dart' show EthnicityField, cpfValid;
+import '../auth/register_participant_screen.dart' show DataSharingNotice, EthnicityField, cpfValid;
 import '../shared/companies_screen.dart';
+import '../shared/export_sheet.dart' show saveFile;
+import '../shared/terms_screen.dart' show TermsReaderScreen;
 import '../shared/widgets.dart';
 import 'map_tab.dart';
 import 'missions_tab.dart';
@@ -85,7 +87,8 @@ class _MyQrTabState extends State<MyQrTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Gerar novo QR Code?'),
-        content: const Text('O QR atual deixa de funcionar. Use se você perdeu o celular ou compartilhou uma foto do QR.'),
+        content: const Text('O QR atual deixa de funcionar, inclusive o que foi enviado ao seu e-mail no cadastro. '
+            'Use se você perdeu o celular ou compartilhou uma foto do QR.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Gerar novo')),
@@ -98,7 +101,18 @@ class _MyQrTabState extends State<MyQrTab> {
       final qr = await session.api.rotateQr();
       await session.cacheQr(qr);
       setState(() => _qr = qr);
-      if (mounted) showSnack(context, 'Novo QR Code gerado');
+      if (mounted) showSnack(context, 'Novo QR Code gerado. Salve em imagem ou PDF se quiser uma cópia.');
+    } catch (e) {
+      if (mounted) showSnack(context, errorText(e), error: true);
+    }
+  }
+
+  Future<void> _download(String format) async {
+    final api = context.read<Session>().api;
+    try {
+      final f = await api.qrFile(format);
+      if (!mounted) return;
+      await saveFile(context, bytes: f.bytes, fileName: f.fileName, mimeType: f.mimeType);
     } catch (e) {
       if (mounted) showSnack(context, errorText(e), error: true);
     }
@@ -147,7 +161,28 @@ class _MyQrTabState extends State<MyQrTab> {
             child: Text('Sem internet — mostrando a última cópia salva (continua válida).',
                 textAlign: TextAlign.center, style: TextStyle(color: theme.colorScheme.tertiary)),
           ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
+        // Guardar uma cópia fora do app: imagem ou PDF (para imprimir). Gerado
+        // pela API na hora; e-mail só no cadastro.
+        Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+          OutlinedButton.icon(
+            onPressed: () => _download('png'),
+            icon: const Icon(Icons.image_outlined),
+            label: const Text('Salvar imagem'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => _download('pdf'),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Salvar PDF'),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Text(
+          'Seu QR também foi enviado ao seu e-mail no cadastro. Se gerar um novo, o do e-mail e os arquivos antigos deixam de valer.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 16),
         TextButton.icon(onPressed: _rotate, icon: const Icon(Icons.autorenew), label: const Text('Gerar novo QR Code')),
         const SizedBox(height: 8),
         const _ActivityCard(),
@@ -186,8 +221,8 @@ class _ActivityCard extends StatelessWidget {
   }
 }
 
-/// Perfil: dados do cadastro (etnia, curso, CPF, telefone), LinkedIn opcional
-/// e consentimento de compartilhamento com as empresas.
+/// Perfil: dados do cadastro (etnia, curso, CPF, telefone) e LinkedIn opcional.
+/// O compartilhamento com as empresas é condição do Termo de Aceite.
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
 
@@ -203,7 +238,6 @@ class _ProfileTabState extends State<ProfileTab> {
   late final TextEditingController _course;
   final _cpf = TextEditingController();
   String? _ethnicity;
-  late bool _share;
 
   static final _linkedinRe = RegExp(r'^https://([a-z]{2,3}\.)?(www\.)?linkedin\.com/(in|pub)/[A-Za-z0-9_\-%.]+/?$', caseSensitive: false);
 
@@ -216,7 +250,6 @@ class _ProfileTabState extends State<ProfileTab> {
     _university = TextEditingController(text: p.university ?? '');
     _course = TextEditingController(text: p.course ?? '');
     _ethnicity = ethnicities.containsKey(p.ethnicity) ? p.ethnicity : null;
-    _share = p.shareContact;
   }
 
   @override
@@ -238,7 +271,6 @@ class _ProfileTabState extends State<ProfileTab> {
         'course': _course.text.trim(),
         'ethnicity': _ethnicity,
         if (_cpf.text.trim().isNotEmpty) 'cpf': _cpf.text.replaceAll(RegExp(r'\D'), ''),
-        'shareContact': _share,
       });
       _cpf.clear();
       session.setAccount(acc);
@@ -311,13 +343,14 @@ class _ProfileTabState extends State<ProfileTab> {
         const SizedBox(height: 12),
         TextFormField(controller: _university, decoration: const InputDecoration(labelText: 'Universidade')),
         const SizedBox(height: 12),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: _share,
-          onChanged: (v) => setState(() => _share = v),
-          title: const Text('Compartilhar meus dados com as empresas'),
-          subtitle: const Text('Quando uma empresa ler seu QR no estande, ela recebe e-mail, telefone e LinkedIn, e as '
-              'empresas autorizadas pela organização recebem seus dados no mailing do evento. Desligado, ela vê só seu nome e curso.'),
+        const DataSharingNotice(),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TermsReaderScreen())),
+            icon: const Icon(Icons.description_outlined),
+            label: const Text('Ler o Termo de Aceite'),
+          ),
         ),
         const SizedBox(height: 16),
         BusyButton(label: 'Salvar', onPressed: _save),
