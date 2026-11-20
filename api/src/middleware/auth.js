@@ -4,6 +4,7 @@ const { Op } = require('sequelize');
 const { randomToken, sha256 } = require('../security/crypto');
 const { HttpError } = require('./http');
 const { TERMS_VERSION } = require('../legal/terms');
+const { profileComplete } = require('../services/profile');
 
 function sessionService({ models, config }) {
   const { Session, Account, Participant, Company } = models;
@@ -75,6 +76,10 @@ function authMiddleware(sessions, roles, needTerms) {
       // logar e chamar GET /me para ver que está aguardando.
       if (roles.includes('company') && account.role === 'company' && (!account.Company || account.Company.status !== 'approved')) {
         throw new HttpError(403, 'company_not_approved', 'A empresa ainda não foi aprovada pela organização');
+      }
+      // Ordem do primeiro acesso: 1) completar o cadastro, 2) aceitar o termo.
+      if (needTerms && account.role === 'participant' && !profileComplete(account.Participant)) {
+        throw new HttpError(403, 'profile_incomplete', 'Complete o seu cadastro para continuar');
       }
       if (needTerms && !termsAccepted(account)) {
         throw new HttpError(403, 'terms_required', 'Aceite o Termo de uso e compartilhamento de dados para continuar');

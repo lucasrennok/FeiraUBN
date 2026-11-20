@@ -7,26 +7,35 @@ const { recordTerms } = require('./auth');
 const { z, patchText, linkedinUrl, password, cpf, ethnicity } = require('./validators');
 const { verifyPassword, hashPassword, cpfHash, encryptPii } = require('../security/crypto');
 const { accountView, publicCompany } = require('./serializers');
+const { profileComplete } = require('../services/profile');
 
 const profileSchema = z.object({
-  phone: patchText(40),
+  // Obrigatórios do cadastro: podem ser trocados, não apagados.
+  phone: z.string().trim().min(8, 'informe o telefone com DDD').max(40).optional(),
   university: patchText(200),
-  course: patchText(200),
+  course: z.string().trim().min(2, 'informe o curso').max(200).optional(),
   linkedinUrl: linkedinUrl.optional().nullable(),
-  shareContact: z.boolean().optional(),
   ethnicity: ethnicity.optional(),
   // Para contas antigas, sem CPF: pode ser informado uma vez. Depois, só a
   // organização corrige (evita troca de identidade da inscrição).
   cpf: cpf.optional(),
 });
 
+// Mesmos obrigatórios do cadastro (validators.js / auth.js).
+const completeProfileSchema = z.object({
+  ethnicity,
+  course: z.string().trim().min(2, 'informe o curso').max(200),
+  phone: z.string().trim().min(8, 'informe o telefone com DDD').max(40),
+  cpf: cpf.optional(),
+  university: patchText(200),
+});
+
 const standSchema = z.object({
   note: patchText(1000),
-  visited: z.boolean().optional(),
   wantToVisit: z.boolean().optional(),
 });
 
-function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
+function createMeRouter({ models, config, sessions, qr, missions, eventMap, qrDelivery }) {
   const router = express.Router();
   const { Account, Participant, Company, Checkin, Interest, StandNote } = models;
 
@@ -55,7 +64,14 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
       if (body.version !== TERMS_VERSION) {
         throw new HttpError(409, 'terms_outdated', 'O termo foi atualizado. Leia a versão nova para aceitar.', { terms: termsView() });
       }
+      // Participante aceita o termo DEPOIS de completar o cadastro.
+      if (req.account.role === 'participant' && !profileComplete(req.account.Participant)) {
+        throw new HttpError(403, 'profile_incomplete', 'Complete o seu cadastro para continuar');
+      }
       if (req.account.termsVersion !== TERMS_VERSION) await recordTerms(models, req.account, 'login');
+      // Primeiro aceite de quem nunca recebeu o QR (conta antiga, cadastro
+      // completado agora): manda o e-mail. Se já recebeu, não manda de novo.
+      if (req.account.role === 'participant') await qrDelivery.sendOnce(req.account.participantId);
       const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });
       res.json({ account: accountView(account) });
     })
@@ -78,7 +94,45 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
 
   const onlyParticipant = requireAuth(sessions, 'participant');
 
-  // Perfil: LinkedIn opcional (funcionalidade 5) e consentimento de contato.
+  /** CPF informado depois do cadastro: uma vez só, e um CPF por pessoa. */
+  async function cpfPatch(p, raw) {
+    const hash = cpfHash(config.piiSecret, raw);
+    const patch = {};
+    if (p.cpfHash && p.cpfHash !== hash) {
+      throw new HttpError(409, 'cpf_locked', 'O CPF já foi informado. Para corrigir, fale com a organização.');
+    }
+    if (!p.cpfHash) {
+      const other = await Participant.findOne({ where: { cpfHash: hash } });
+      if (other && other.id !== p.id) throw new HttpError(409, 'cpf_in_use', 'Já existe um cadastro com este CPF');
+      patch.cpfHash = hash;
+    }
+    // Inscrição antiga do Sympla pode ter só o hash: guarda a cópia cifrada
+    // (o mesmo CPF) para ele aparecer no mailing.
+    if (!p.cpfEnc) patch.cpfEnc = encryptPii(config.piiSecret, raw.replace(/\D/g, ''));
+    return patch;
+  }
+
+  // Primeiro acesso de conta com cadastro incompleto (conta antiga ou dados
+  // importados faltando): completa os obrigatórios ANTES do Termo de Aceite.
+  // Não exige o termo (requireSession), mas só serve para participante.
+  router.post(
+    '/complete-profile',
+    requireSession(sessions, 'participant'),
+    asyncHandler(async (req, res) => {
+      const body = parse(completeProfileSchema, req.body);
+      const p = req.account.Participant;
+      if (!p.cpfEnc && !body.cpf) throw new HttpError(400, 'validation_error', 'Informe o CPF', { fields: { cpf: 'obrigatório' } });
+      const patch = { ethnicity: body.ethnicity, course: body.course, phone: body.phone };
+      if (body.university !== undefined) patch.university = body.university;
+      if (body.cpf && !p.cpfEnc) Object.assign(patch, await cpfPatch(p, body.cpf));
+      await p.update(patch);
+      const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });
+      res.json({ account: accountView(account) });
+    })
+  );
+
+  // Perfil: dados do cadastro e LinkedIn. O compartilhamento com as empresas
+  // não é opção: vem do Termo de Aceite.
   router.patch(
     '/profile',
     onlyParticipant,
@@ -86,23 +140,10 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
       const body = parse(profileSchema, req.body);
       const p = req.account.Participant;
       const patch = {};
-      for (const k of ['phone', 'university', 'course', 'linkedinUrl', 'shareContact', 'ethnicity']) {
+      for (const k of ['phone', 'university', 'course', 'linkedinUrl', 'ethnicity']) {
         if (body[k] !== undefined) patch[k] = body[k];
       }
-      if (body.cpf !== undefined) {
-        const hash = cpfHash(config.piiSecret, body.cpf);
-        if (p.cpfHash && p.cpfHash !== hash) {
-          throw new HttpError(409, 'cpf_locked', 'O CPF já foi informado. Para corrigir, fale com a organização.');
-        }
-        if (!p.cpfHash) {
-          const other = await Participant.findOne({ where: { cpfHash: hash } });
-          if (other && other.id !== p.id) throw new HttpError(409, 'cpf_in_use', 'Já existe um cadastro com este CPF');
-          patch.cpfHash = hash;
-        }
-        // Inscrição antiga do Sympla pode ter só o hash: guarda a cópia cifrada
-        // (o mesmo CPF) para ele aparecer no mailing.
-        if (!p.cpfEnc) patch.cpfEnc = encryptPii(config.piiSecret, body.cpf.replace(/\D/g, ''));
-      }
+      if (body.cpf !== undefined) Object.assign(patch, await cpfPatch(p, body.cpf));
       await p.update(patch);
       const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });
       res.json({ account: accountView(account) });
@@ -119,11 +160,25 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
     })
   );
 
+  // O QR em arquivo, para salvar no celular ou imprimir: PNG ou PDF.
+  router.get(
+    '/qr/file',
+    onlyParticipant,
+    asyncHandler(async (req, res) => {
+      const { format } = parse(z.object({ format: z.enum(['png', 'pdf']).default('png') }), req.query);
+      const out = await qrDelivery.file(req.account.participantId, format);
+      res.set('Cache-Control', 'no-store');
+      res.json({ fileName: out.fileName, mimeType: out.mimeType, data: out.buffer.toString('base64') });
+    })
+  );
+
   router.post(
     '/qr/rotate',
     onlyParticipant,
     asyncHandler(async (req, res) => {
       res.set('Cache-Control', 'no-store');
+      // Não manda e-mail de novo (o e-mail sai só no cadastro): o app oferece
+      // salvar o QR novo em imagem ou PDF.
       res.json({ qr: await qr.rotate(req.account.participantId) });
     })
   );
@@ -164,10 +219,10 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
           const n = mine.get(c.id);
           return {
             company: c,
-            // Visita confirmada: a empresa leu o QR no estande.
+            // Visitado = a empresa leu o QR no estande (automático, sem marcação manual).
             scannedAt: scanned.get(c.id) || null,
-            // Anotações da própria pessoa.
-            markedVisited: n ? Boolean(n.visited) : false,
+            visited: scanned.has(c.id),
+            // Planejamento e anotações da própria pessoa.
             wantToVisit: n ? Boolean(n.wantToVisit) : false,
             note: n ? n.note : null,
           };
@@ -188,9 +243,9 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap }) {
         defaults: { visited: false, wantToVisit: false },
       });
       const patch = {};
-      for (const k of ['note', 'visited', 'wantToVisit']) if (body[k] !== undefined) patch[k] = body[k];
+      for (const k of ['note', 'wantToVisit']) if (body[k] !== undefined) patch[k] = body[k];
       await row.update(patch);
-      res.json({ companyId: company.id, note: row.note, markedVisited: row.visited, wantToVisit: row.wantToVisit });
+      res.json({ companyId: company.id, note: row.note, wantToVisit: row.wantToVisit });
     })
   );
 

@@ -1,6 +1,7 @@
 // O que cada rota devolve. Centralizado para nenhum campo sensível (hash de
 // senha, hash de CPF, token do fair-monitor) vazar por acidente.
 const { TERMS_VERSION } = require('../legal/terms');
+const { missingProfileFields, profileComplete } = require('../services/profile');
 
 function publicCompany(c) {
   return {
@@ -55,8 +56,9 @@ function participantForSelf(p) {
     // O CPF nunca volta para o app: só se ele já foi informado (com cópia
     // cifrada, a que entra no mailing).
     hasCpf: Boolean(p.cpfEnc),
-    shareContact: p.shareContact,
     source: p.source,
+    // Obrigatórios que faltam (conta antiga ou importação incompleta).
+    missingFields: missingProfileFields(p),
   };
 }
 
@@ -72,6 +74,8 @@ function accountView(a) {
     companyRole: a.role === 'company' ? a.companyRole || 'owner' : null,
     termsVersion: a.termsVersion || null,
     termsAccepted: a.termsVersion === TERMS_VERSION,
+    // Participante com cadastro incompleto: o app pede os dados antes do termo.
+    profileComplete: a.role !== 'participant' || profileComplete(a.Participant),
     participant: a.role === 'participant' && a.Participant ? participantForSelf(a.Participant) : null,
     company: a.role === 'company' && a.Company ? companyForOwner(a.Company) : null,
   };

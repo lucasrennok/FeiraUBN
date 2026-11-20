@@ -36,11 +36,14 @@ function defineModels(sequelize) {
       cpfHash: { type: DataTypes.STRING(64), allowNull: true },
       // CPF cifrado (AES-256-GCM), para o mailing. Nunca sai sem decifrar no servidor.
       cpfEnc: { type: DataTypes.TEXT, allowNull: true },
+      // Quando o QR Code foi enviado por e-mail (uma vez só, após o 1º aceite do termo).
+      qrEmailedAt: { type: DataTypes.DATE, allowNull: true },
       // Etnia/raça (autodeclaração, categorias do IBGE). Dado pessoal sensível
       // (LGPD, art. 11): coletado com consentimento específico do termo.
       ethnicity: { type: DataTypes.STRING(20), allowNull: true, validate: { isIn: [ETHNICITIES] } },
-      // Consentimento (opt-in, LGPD): só quem marcou recebe e-mail/telefone/LinkedIn
-      // nas empresas que lerem o QR. Sem escolha da pessoa, não compartilha.
+      // Legado (termo v1/v2, quando o compartilhamento era opcional). Desde o
+      // termo v3 o compartilhamento com as empresas é condição do evento e este
+      // campo não é mais usado para decidir nada.
       shareContact: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       source: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'app' }, // app | roster
     },
@@ -195,7 +198,7 @@ function defineModels(sequelize) {
     {
       id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
       note: { type: DataTypes.TEXT, allowNull: true },
-      visited: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // marcado pela pessoa
+      visited: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, // legado: a visita agora vem só da leitura do QR
       wantToVisit: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     },
     opts('stand_notes', { indexes: [{ unique: true, fields: ['participant_id', 'company_id'] }] })

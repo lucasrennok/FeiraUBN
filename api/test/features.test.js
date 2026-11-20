@@ -158,16 +158,22 @@ test('mapa: estandes com posição, visita confirmada e anotações pessoais', a
   let mine = stands.stands.find((s) => s.company.id === co.id);
   assert.equal(mine.company.mapX, 0.25);
   assert.equal(mine.scannedAt, null);
+  assert.equal(mine.visited, false);
 
   const note = await t.api('put', `/me/stands/${co.id}`, p.token).send({ note: 'Perguntar sobre estágio', wantToVisit: true });
   assert.equal(note.status, 200);
-  await scan(co, p);
+  // Não existe mais marcação manual: o campo é ignorado.
   await t.api('put', `/me/stands/${co.id}`, p.token).send({ visited: true });
+  stands = (await t.api('get', '/me/stands', p.token)).body;
+  assert.equal(stands.stands.find((s) => s.company.id === co.id).visited, false);
 
+  // Visitado vem só da leitura do QR pela empresa.
+  await scan(co, p);
   stands = (await t.api('get', '/me/stands', p.token)).body;
   mine = stands.stands.find((s) => s.company.id === co.id);
   assert.ok(mine.scannedAt);
-  assert.equal(mine.markedVisited, true);
+  assert.equal(mine.visited, true);
+  assert.equal(mine.markedVisited, undefined);
   assert.equal(mine.wantToVisit, true);
   assert.equal(mine.note, 'Perguntar sobre estágio');
 
@@ -197,7 +203,7 @@ test('missões: staff cadastra, progresso pelos QR lidos, prêmio entregue uma v
   const gid = general.body.mission.id;
 
   const p = await visitor({ name: 'Gamer' });
-  // Marcar "visitei" no mapa não conta para missão.
+  // Tentar marcar "visitei" à mão não conta para missão.
   await t.api('put', `/me/stands/${a.id}`, p.token).send({ visited: true });
   let ms = (await t.api('get', '/me/missions', p.token)).body.missions;
   assert.equal(ms.find((m) => m.id === gid).current, 0);
@@ -251,7 +257,7 @@ test('sorteios: entre os interessados, sem premiar a mesma pessoa duas vezes', a
 
   const people = [];
   for (let i = 0; i < 3; i += 1) {
-    const p = await visitor({ name: `Sorteável ${i}`, shareContact: i === 0 });
+    const p = await visitor({ name: `Sorteável ${i}` });
     await scan(co, p);
     people.push(p);
   }
@@ -278,9 +284,9 @@ test('sorteios: entre os interessados, sem premiar a mesma pessoa duas vezes', a
   assert.equal(hist.body.awarded, 3);
   const interests = (await t.api('get', '/company/interests', co.token)).body.interests;
   assert.ok(interests.every((i) => i.awarded === true));
-  // Contato do ganhador segue o consentimento.
+  // Contato do ganhador vai para a empresa (condição do termo).
   const all = hist.body.raffles.flatMap((r) => r.winners);
-  assert.ok(all.filter((w) => !w.shareContact).every((w) => w.email === null));
+  assert.ok(all.every((w) => typeof w.email === 'string' && w.email.includes('@')));
 
   // Cada empresa sorteia só entre os seus interessados.
   const other = await approvedCompany('Outro Sorteio');
@@ -313,9 +319,9 @@ test('senha de exportação: forte, aleatória e com todos os tipos de caractere
   assert.equal(seen.size, 300);
 });
 
-test('exportação: Excel e CSV com senha, sem credenciais e respeitando o consentimento', async () => {
+test('exportação: Excel e CSV com senha, sem credenciais, com o contato de todos os interessados', async () => {
   const co = await approvedCompany('Export SA');
-  const open = await visitor({ name: 'Aberta Contato', phone: '(19) 91111-0000', shareContact: true });
+  const open = await visitor({ name: 'Aberta Contato', phone: '(19) 91111-0000' });
   const shy = await visitor({ name: 'Reservada Contato', phone: '(19) 92222-0000' });
   await scan(co, open);
   await scan(co, shy);
@@ -330,7 +336,8 @@ test('exportação: Excel e CSV com senha, sem credenciais e respeitando o conse
   const flat = JSON.stringify(rows);
   assert.match(flat, /Aberta Contato/);
   assert.match(flat, new RegExp(open.email));
-  assert.doesNotMatch(flat, new RegExp(shy.email)); // sem consentimento, sem e-mail
+  assert.match(flat, new RegExp(shy.email)); // o termo prevê o compartilhamento com a empresa
+  assert.doesNotMatch(flat, /Compartilh/); // não existe mais a coluna de opção
   assert.doesNotMatch(flat, /scrypt|password|senha/i);
   await assert.rejects(() => decryptXlsx(x.body.data, 'senha-errada'));
 
@@ -397,7 +404,7 @@ test('staff cadastra empresa já aprovada, com login da conta principal', async 
 
 test('exportação da empresa traz ID do participante, nome, e-mail e horário de registro', async () => {
   const co = await approvedCompany('Colunas SA');
-  const p = await visitor({ name: 'Pessoa Colunas', shareContact: true });
+  const p = await visitor({ name: 'Pessoa Colunas' });
   await scan(co, p);
   const x = await t.api('post', '/company/exports', co.token).send({ format: 'xlsx' });
   const [header, row] = await decryptXlsx(x.body.data, x.body.password);
@@ -446,12 +453,16 @@ test('cadastro exige nome, etnia, curso, e-mail, CPF e telefone; CPF fica cifrad
   assert.equal((await t.api('patch', '/me/profile', tok).send({ cpf: t.randomCpf() })).body.error, 'cpf_locked');
 });
 
-test('mailing: staff libera empresas com checkbox; empresa exporta só quem consentiu', async () => {
+test('mailing: staff libera empresas com checkbox; empresa exporta quem aceitou o termo atual', async () => {
   const a = await approvedCompany('Mailing A');
   const b = await approvedCompany('Mailing B');
   const cpfYes = t.randomCpf();
-  const yes = await t.registerParticipant({ name: 'Consentiu Mailing', shareContact: true, ethnicity: 'preta', cpf: cpfYes, course: 'Economia' });
-  const no = await t.registerParticipant({ name: 'Nao Consentiu Mailing', shareContact: false });
+  const yes = await t.registerParticipant({ name: 'Consentiu Mailing', ethnicity: 'preta', cpf: cpfYes, course: 'Economia' });
+  // Termo antigo (sem o aceite da versão atual): fora do mailing das empresas.
+  const no = await t.registerParticipant({ name: 'Nao Consentiu Mailing' });
+  await t.ctx.models.Account.update({ termsVersion: '2026-11-v2' }, { where: { participantId: no.account.participant.id } });
+  // Inscrito do Sympla que nunca entrou no app: não aceitou o termo.
+  await t.ctx.models.Participant.create({ name: 'Inscrito Sem App', email: 'semapp@test.dev', source: 'roster', badgeId: 99001 });
 
   // Toda empresa começa sem permissão.
   assert.equal((await t.api('get', '/me', a.token)).body.account.company.mailingAccess, false);
@@ -472,7 +483,9 @@ test('mailing: staff libera empresas com checkbox; empresa exporta só quem cons
   for (const col of ['Nome', 'Etnia', 'Curso', 'E-mail', 'CPF', 'Telefone']) assert.ok(header.includes(col), col);
   const flat = JSON.stringify(rows);
   assert.match(flat, /Consentiu Mailing/);
-  assert.doesNotMatch(flat, /Nao Consentiu Mailing/); // sem consentimento, fora do mailing da empresa
+  assert.doesNotMatch(flat, /Nao Consentiu Mailing/); // sem o termo atual, fora do mailing da empresa
+  assert.doesNotMatch(flat, /Inscrito Sem App/);
+  void yes;
   const mine = rows.find((r) => r[header.indexOf('Nome')] === 'Consentiu Mailing');
   assert.equal(mine[header.indexOf('CPF')], `${cpfYes.slice(0, 3)}.${cpfYes.slice(3, 6)}.${cpfYes.slice(6, 9)}-${cpfYes.slice(9)}`);
   assert.equal(mine[header.indexOf('Etnia')], 'Preta');
@@ -484,11 +497,14 @@ test('mailing: staff libera empresas com checkbox; empresa exporta só quem cons
   assert.equal((await t.api('post', '/company/exports', a.token).send({ format: 'csv', dataset: 'participants' })).status, 403);
   assert.equal((await t.api('post', '/company/exports', b.token).send({ format: 'csv', dataset: 'participants' })).status, 200);
 
-  // Staff: mailing geral com todos (inclusive quem não consentiu com empresas).
+  // Staff: mailing geral com todos, e a coluna de quem aceitou o termo atual.
   const s = await t.api('post', '/staff/exports', staff).send({ dataset: 'participants', format: 'xlsx' });
-  const all = JSON.stringify(await decryptXlsx(s.body.data, s.body.password));
+  const [sHeader, ...sRows] = await decryptXlsx(s.body.data, s.body.password);
+  const all = JSON.stringify(sRows);
   assert.match(all, /Nao Consentiu Mailing/);
-  void no;
+  assert.match(all, /Inscrito Sem App/);
+  const noRow = sRows.find((r) => r[sHeader.indexOf('Nome')] === 'Nao Consentiu Mailing');
+  assert.equal(noRow[sHeader.indexOf('Aceitou o termo atual')], 'não');
 
   // Empresa recusada perde a permissão; só staff altera permissões.
   await t.api('post', `/staff/companies/${b.id}/reject`, staff).send({ note: 'teste de recusa' });

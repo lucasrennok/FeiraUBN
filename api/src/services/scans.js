@@ -5,29 +5,54 @@
 // Ambas são idempotentes pelo `clientKey` gerado no aparelho: o app pode
 // guardar a leitura offline e reenviar quantas vezes precisar sem duplicar.
 const { dayOf, clientTime } = require('./time');
+const { HttpError } = require('../middleware/http');
+const { TERMS_VERSION } = require('../legal/terms');
+const { profileComplete } = require('./profile');
 
 function participantForStaff(p) {
   // O staff vê o suficiente para conferir a identidade na portaria.
   return { id: p.id, name: p.name, badgeId: p.badgeId, university: p.university, course: p.course };
 }
 
+// O compartilhamento com as empresas é condição para participar do evento e
+// está no Termo de Aceite: quem tem QR válido aceitou, então a empresa recebe
+// o contato completo.
 function participantForCompany(p) {
-  const share = p.shareContact === true;
   return {
     id: p.id,
     name: p.name,
     university: p.university,
     course: p.course,
-    shareContact: share,
-    email: share ? p.email : null,
-    phone: share ? p.phone : null,
-    linkedinUrl: share ? p.linkedinUrl || p.rosterLinkedinUrl || null : null,
+    email: p.email,
+    phone: p.phone,
+    linkedinUrl: p.linkedinUrl || p.rosterLinkedinUrl || null,
   };
 }
 
 function scanService({ models, config, qr, fairMonitor }) {
-  const { Checkin, Interest, EventDay } = models;
+  const { Checkin, Interest, EventDay, Account } = models;
   const tz = config.timeZone;
+
+  // Sem cadastro completo e sem o Termo de Aceite (versão atual), a pessoa não
+  // participa do evento: nem entra, nem tem o QR lido nos estandes. (O app já
+  // não mostra o QR nesses casos; isto cobre QR antigo salvo ou impresso.)
+  async function assertTermsAccepted(participant) {
+    const account = await Account.findOne({ where: { participantId: participant.id, role: 'participant' } });
+    if (account && !profileComplete(participant)) {
+      throw new HttpError(
+        403,
+        'profile_incomplete',
+        `${participant.name} está com o cadastro incompleto. Peça para abrir o app, completar os dados e aceitar o termo.`
+      );
+    }
+    if (!account || account.termsVersion !== TERMS_VERSION) {
+      throw new HttpError(
+        403,
+        'terms_not_accepted',
+        `${participant.name} ainda não aceitou o Termo de Aceite atual. Peça para abrir o app e aceitar; sem o aceite não é possível participar do evento.`
+      );
+    }
+  }
 
   async function isEventDay(day) {
     const count = await EventDay.count();
@@ -41,6 +66,7 @@ function scanService({ models, config, qr, fairMonitor }) {
     if (resent) {
       return { status: 200, body: { result: 'resync', participant: participantForStaff(participant), checkin: resent } };
     }
+    await assertTermsAccepted(participant);
     const at = clientTime(capturedAt);
     const day = dayOf(at, tz);
     const existing = await Checkin.findOne({ where: { participantId: participant.id, day } });
@@ -75,6 +101,7 @@ function scanService({ models, config, qr, fairMonitor }) {
     if (resent) {
       return { status: 200, body: { result: 'resync', participant: participantForCompany(participant), interest: resent } };
     }
+    await assertTermsAccepted(participant);
     const existing = await Interest.findOne({ where: { companyId: company.id, participantId: participant.id } });
     if (existing) {
       return {

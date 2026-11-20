@@ -15,6 +15,7 @@
 const XlsxPopulate = require('xlsx-populate');
 const { ZipWriter, Uint8ArrayWriter, TextReader, configure } = require('@zip.js/zip.js');
 const { generateExportPassword, decryptPii, formatCpf } = require('../security/crypto');
+const { TERMS_VERSION } = require('../legal/terms');
 
 const ETHNICITY_LABELS = {
   branca: 'Branca',
@@ -85,7 +86,7 @@ function exportService({ models, config }) {
 
   // ── Conjuntos de dados ────────────────────────────────────────────────────
 
-  /** Interessados de uma empresa (contato só de quem consentiu). */
+  /** Interessados de uma empresa (contato completo: condição do Termo de Aceite). */
   async function companyInterests(companyId) {
     const [rows, winners] = await Promise.all([
       Interest.findAll({
@@ -105,7 +106,6 @@ function exportService({ models, config }) {
       { key: 'course', label: 'Curso', width: 26 },
       { key: 'phone', label: 'Telefone', width: 18 },
       { key: 'linkedin', label: 'LinkedIn', width: 36 },
-      { key: 'shareContact', label: 'Compartilhou contato', width: 12 },
       { key: 'rating', label: 'Nota (1-5)', width: 10 },
       { key: 'note', label: 'Anotação', width: 40 },
       { key: 'awarded', label: 'Premiado em sorteio', width: 12 },
@@ -122,7 +122,6 @@ function exportService({ models, config }) {
         email: p.email,
         phone: p.phone,
         linkedin: p.linkedinUrl,
-        shareContact: yesNo(p.shareContact),
         rating: i.rating,
         note: i.note,
         awarded: yesNo(awarded.has(p.id)),
@@ -135,17 +134,21 @@ function exportService({ models, config }) {
   /**
    * Mailing completo do evento: nome, etnia, curso, e-mail, CPF e telefone,
    * mais universidade, LinkedIn e participação. Nunca credenciais.
-   * `onlyConsenting`: só quem autorizou compartilhar com as empresas (usado
-   * quando quem exporta é uma empresa com permissão de mailing).
+   * `onlyAccepted`: só quem aceitou o Termo de Aceite atual (que prevê o
+   * compartilhamento com as empresas). Usado quando quem exporta é uma empresa
+   * com permissão de mailing; inscritos do Sympla que nunca entraram no app
+   * não aceitaram o termo e ficam de fora.
    */
-  async function allParticipants({ onlyConsenting = false } = {}) {
-    const [people, accounts, checkins, interests] = await Promise.all([
-      Participant.findAll({ where: onlyConsenting ? { shareContact: true } : {}, order: [['name', 'ASC']] }),
-      Account.findAll({ where: { role: 'participant' }, attributes: ['participantId'], raw: true }),
+  async function allParticipants({ onlyAccepted = false } = {}) {
+    const [allPeople, accounts, checkins, interests] = await Promise.all([
+      Participant.findAll({ order: [['name', 'ASC']] }),
+      Account.findAll({ where: { role: 'participant' }, attributes: ['participantId', 'termsVersion'], raw: true }),
       Checkin.findAll({ attributes: ['participantId', 'day'], raw: true }),
       Interest.findAll({ attributes: ['participantId'], raw: true }),
     ]);
     const hasApp = new Set(accounts.map((a) => a.participantId));
+    const accepted = new Set(accounts.filter((a) => a.termsVersion === TERMS_VERSION).map((a) => a.participantId));
+    const people = onlyAccepted ? allPeople.filter((p) => accepted.has(p.id)) : allPeople;
     const days = new Map();
     checkins.forEach((c) => days.set(c.participantId, (days.get(c.participantId) || 0) + 1));
     const stands = new Map();
@@ -161,8 +164,8 @@ function exportService({ models, config }) {
       { key: 'phone', label: 'Telefone', width: 18 },
       { key: 'university', label: 'Universidade', width: 24 },
       { key: 'linkedin', label: 'LinkedIn', width: 36 },
-      { key: 'shareContact', label: 'Compartilha contato com empresas', width: 14 },
       { key: 'hasApp', label: 'Conta no app', width: 10 },
+      { key: 'terms', label: 'Aceitou o termo atual', width: 12 },
       { key: 'registeredAt', label: 'Cadastro em', width: 18 },
       { key: 'daysPresent', label: 'Dias presentes', width: 10 },
       { key: 'standsVisited', label: 'Estandes visitados', width: 10 },
@@ -179,8 +182,8 @@ function exportService({ models, config }) {
       university: p.university,
       registeredAt: when(p.createdAt),
       linkedin: p.linkedinUrl || p.rosterLinkedinUrl,
-      shareContact: yesNo(p.shareContact),
       hasApp: yesNo(hasApp.has(p.id)),
+      terms: yesNo(accepted.has(p.id)),
       daysPresent: days.get(p.id) || 0,
       standsVisited: stands.get(p.id) || 0,
     }));
@@ -199,7 +202,6 @@ function exportService({ models, config }) {
       { key: 'phone', label: 'Telefone', width: 18 },
       { key: 'university', label: 'Universidade', width: 24 },
       { key: 'course', label: 'Curso', width: 26 },
-      { key: 'shareContact', label: 'Compartilha contato com empresas', width: 14 },
     ];
     const data = rows.map((i) => ({
       capturedAt: when(i.capturedAt),
@@ -210,7 +212,6 @@ function exportService({ models, config }) {
       phone: i.Participant.phone,
       university: i.Participant.university,
       course: i.Participant.course,
-      shareContact: yesNo(i.Participant.shareContact),
     }));
     return { columns, rows: data, base: 'interesses-por-empresa', sheet: 'Interesses' };
   }
@@ -243,8 +244,8 @@ function exportService({ models, config }) {
     let dataset;
     if (kind === 'company-interests') dataset = await companyInterests(companyId);
     else if (kind === 'participants') dataset = await allParticipants();
-    // Empresa com permissão de mailing: só quem autorizou o compartilhamento.
-    else if (kind === 'company-mailing') dataset = await allParticipants({ onlyConsenting: true });
+    // Empresa com permissão de mailing: quem aceitou o termo atual.
+    else if (kind === 'company-mailing') dataset = await allParticipants({ onlyAccepted: true });
     else dataset = await allInterests();
     const out = await build(dataset, format);
     await ExportLog.create({ dataset: kind, format, rows: out.rows, accountId: account.id, companyId: companyId || null });
