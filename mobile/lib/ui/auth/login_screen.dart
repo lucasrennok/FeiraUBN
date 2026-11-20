@@ -92,6 +92,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     label: const Text('Sou participante — criar conta'),
                     onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterParticipantScreen())),
                   ),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
+                    child: Text(
+                      'Já se inscreveu pelo Sympla? No primeiro acesso, crie a conta com o mesmo e-mail e CPF da inscrição: '
+                      'ela é vinculada à sua conta e você completa os dados que faltarem.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     icon: const Icon(Icons.business),

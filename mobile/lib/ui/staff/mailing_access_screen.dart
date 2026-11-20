@@ -112,7 +112,7 @@ class _MailingAccessScreenState extends State<MailingAccessScreen> {
                         leading: Icon(Icons.lock_person_outlined),
                         title: Text('Quem pode exportar o mailing do evento'),
                         subtitle: Text('Empresas marcadas baixam CSV/Excel com senha contendo nome, etnia, curso, e-mail, '
-                            'CPF e telefone dos participantes que autorizaram compartilhar dados com as empresas. '
+                            'CPF e telefone de todos os participantes que aceitaram o Termo de Aceite. '
                             'Toda empresa nova começa sem permissão.'),
                       ),
                     ),

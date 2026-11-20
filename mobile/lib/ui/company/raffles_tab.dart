@@ -153,7 +153,7 @@ class _WinnerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final contact = p.shareContact ? [p.email, p.phone].whereType<String>().join(' · ') : 'Contato não compartilhado';
+    final contact = [p.email, p.phone].whereType<String>().join(' · ');
     return ListTile(
       leading: const Icon(Icons.person),
       title: Text(p.name),

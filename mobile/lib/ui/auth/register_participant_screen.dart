@@ -48,6 +48,35 @@ class EthnicityField extends StatelessWidget {
   }
 }
 
+/// Aviso de que participar do evento implica compartilhar os dados com as
+/// empresas (Termo de Aceite). Usado no cadastro e no perfil.
+class DataSharingNotice extends StatelessWidget {
+  const DataSharingNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.handshake_outlined, color: scheme.onSecondaryContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Ao participar do evento, seus dados (nome, etnia se informada, curso, e-mail, CPF, telefone, '
+              'universidade e LinkedIn) são compartilhados obrigatoriamente com as empresas: quem ler seu QR no '
+              'estande e as empresas autorizadas pela organização a receber o mailing. Sem aceitar, não é possível participar.',
+              style: TextStyle(color: scheme.onSecondaryContainer),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
 class RegisterParticipantScreen extends StatefulWidget {
   const RegisterParticipantScreen({super.key});
 
@@ -65,9 +94,8 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
   final _course = TextEditingController();
   final _cpf = TextEditingController();
   String? _ethnicity;
-  // Consentimento opt-in: começa desmarcado e a conta é criada com ou sem ele.
-  bool _share = false;
-  // Termo de Aceite: obrigatório para criar a conta.
+  // Termo de Aceite: obrigatório para criar a conta. Inclui o compartilhamento
+  // dos dados com as empresas (condição para participar do evento).
   bool _terms = false;
 
   @override
@@ -93,7 +121,6 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
         'cpf': _cpf.text.replaceAll(RegExp(r'\D'), ''),
         'phone': _phone.text.trim(),
         'university': _opt(_university),
-        'shareContact': _share,
         'acceptTerms': _terms,
       });
       if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
@@ -162,17 +189,13 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
           const SizedBox(height: 12),
           TextFormField(controller: _university, decoration: const InputDecoration(labelText: 'Universidade')),
           const SizedBox(height: 12),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _share,
-            onChanged: (v) => setState(() => _share = v ?? false),
-            title: const Text('Compartilhar meus dados com as empresas'),
-            subtitle: const Text('Opcional. Se marcar, a empresa que ler seu QR no estande recebe seu e-mail, '
-                'telefone e LinkedIn, e as empresas autorizadas pela organização recebem seus dados no mailing do evento. '
-                'Se não marcar, as empresas veem só seu nome e curso. Você pode mudar isso no perfil.'),
+          const SizedBox(height: 4),
+          const DataSharingNotice(),
+          const SizedBox(height: 4),
+          TermsCheckboxField(
+            label: 'Li e aceito o Termo de Aceite, incluindo o compartilhamento obrigatório dos meus dados com as empresas do evento',
+            onChanged: (v) => _terms = v,
           ),
-          TermsCheckboxField(onChanged: (v) => _terms = v),
           const SizedBox(height: 12),
           BusyButton(label: 'Criar conta', onPressed: _submit),
         ]),

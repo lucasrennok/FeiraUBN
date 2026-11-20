@@ -56,6 +56,27 @@ class _TermsGateScreenState extends State<TermsGateScreen> {
     }
   }
 
+  /// Recusou: agradece, explica e volta para o login. A conta continua lá;
+  /// basta entrar de novo e aceitar quando quiser.
+  Future<void> _decline() async {
+    final session = context.read<Session>();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.favorite_outline),
+        title: const Text('Obrigado pelo interesse!'),
+        content: const Text(
+          'Sem aceitar o termo não é possível prosseguir: ele traz condições específicas para participar do evento, '
+          'como o compartilhamento dos seus dados com as empresas participantes.\n\n'
+          'Você será levado de volta para a tela de login. Se mudar de ideia, é só entrar de novo e aceitar o termo.',
+        ),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Voltar ao login'))],
+      ),
+    );
+    await session.logout();
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = context.read<Session>();
@@ -78,7 +99,7 @@ class _TermsGateScreenState extends State<TermsGateScreen> {
                     SizedBox(width: 12),
                     Expanded(
                       child: Text('Antes de continuar, leia e aceite como seus dados são usados, '
-                          'armazenados e compartilhados no evento.'),
+                          'armazenados e compartilhados no evento. Sem o aceite não é possível participar do evento.'),
                     ),
                   ]),
                 ),
@@ -100,6 +121,11 @@ class _TermsGateScreenState extends State<TermsGateScreen> {
                   title: const Text('Li e aceito o Termo de Aceite de uso, armazenamento e compartilhamento dos meus dados'),
                 ),
                 BusyButton(label: 'Aceitar e continuar', onPressed: _checked ? () => _accept(terms) : null),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(onPressed: _decline, child: const Text('Não aceito')),
+                ),
               ]),
             ),
           ),
@@ -134,7 +160,7 @@ class TermsCheckboxField extends FormField<bool> {
     String label = 'Li e aceito o Termo de Aceite de uso, armazenamento e compartilhamento de dados',
   }) : super(
           initialValue: false,
-          validator: (v) => v == true ? null : 'É preciso aceitar o termo para continuar',
+          validator: (v) => v == true ? null : 'Sem aceitar o termo não é possível participar do evento',
           builder: (state) {
             final context = state.context;
             return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

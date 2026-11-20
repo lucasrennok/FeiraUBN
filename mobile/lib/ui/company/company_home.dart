@@ -105,12 +105,6 @@ class _ScanTab extends StatelessWidget {
       resultExtra: (r) {
         final p = r.participant;
         if (p == null) return const SizedBox.shrink();
-        if (!p.shareContact) {
-          return const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: Text('Esta pessoa optou por não compartilhar o contato.'),
-          );
-        }
         return Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text([p.email, p.phone, p.linkedinUrl].whereType<String>().join('\n')),
@@ -354,7 +348,7 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
           child: ListTile(
             leading: const Icon(Icons.contact_mail_outlined),
             title: const Text('Exportar mailing do evento'),
-            subtitle: const Text('Liberado pela organização. Participantes que autorizaram o compartilhamento: '
+            subtitle: const Text('Liberado pela organização. Todos os participantes que aceitaram o termo: '
                 'nome, etnia, curso, e-mail, CPF e telefone. CSV ou Excel com senha.'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => runProtectedExport(context, title: 'Exportar mailing do evento', fetch: session.api.exportCompanyMailing),
