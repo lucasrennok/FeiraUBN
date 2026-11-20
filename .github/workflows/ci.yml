@@ -14,6 +14,14 @@ on:
 permissions:
   contents: read
 
+# Mesma versão do Flutter usada para gerar mobile/pubspec.lock. O
+# --enforce-lockfile exige isso: o Flutter fixa a versão de alguns pacotes
+# (meta, test_api, vector_math...), então outra versão não bate com o lock.
+# Ao atualizar o Flutter na sua máquina: rode `flutter pub get`, faça commit do
+# pubspec.lock e troque a versão aqui (veja com `flutter --version`).
+env:
+  FLUTTER_VERSION: "3.47.3"
+
 jobs:
   api:
     name: API (SQLite + PostgreSQL)
@@ -60,6 +68,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
@@ -83,6 +92,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - name: Gerar android/ e ios/ (sem liberar http)
         run: bash setup_platforms.sh
