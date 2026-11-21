@@ -84,20 +84,50 @@ async function createApp(overrides = {}, deps = {}) {
   app.use(express.json({ limit: '100kb' }));
 
   const limiterOpts = { standardHeaders: 'draft-7', legacyHeaders: false, skip: () => config.disableRateLimit === true };
-  const authLimiter = rateLimit({
+  // Na feira, quase todo mundo usa o Wi-Fi do local e sai pelo MESMO IP público.
+  // Por isso os limites contam por conta, e o limite por IP é só um teto alto.
+  const tooManyAuth = { error: 'too_many_requests', message: 'Muitas tentativas. Aguarde alguns minutos.' };
+  const loginId = (req) => {
+    const id = req.body && (req.body.login || req.body.email);
+    return typeof id === 'string' ? id.trim().toLowerCase().slice(0, 254) : '';
+  };
+  // Contra força bruta numa conta: 20 tentativas a cada 15 min por e-mail/usuário,
+  // venham de onde vierem. Sem e-mail no corpo, conta pelo IP.
+  const authPerAccount = rateLimit({
     ...limiterOpts,
     windowMs: 15 * 60_000,
     limit: 20,
-    message: { error: 'too_many_requests', message: 'Muitas tentativas. Aguarde alguns minutos.' },
+    keyGenerator: (req) => (loginId(req) ? `id:${loginId(req)}` : `ip:${req.ip}`),
+    message: tooManyAuth,
   });
+  // Contra quem testa muitas contas do mesmo lugar. Alto o bastante para a
+  // feira inteira entrar pelo mesmo Wi-Fi (AUTH_IP_LIMIT no .env).
+  const authPerIp = rateLimit({
+    ...limiterOpts,
+    windowMs: 15 * 60_000,
+    limit: config.authIpLimit || 1000,
+    message: tooManyAuth,
+  });
+  const authLimiter = [authPerIp, authPerAccount];
+
+  // As rotas abaixo exigem login, então o limite é por conta: cada leitor de
+  // QR (celular da equipe ou da empresa) tem o seu, mesmo no mesmo Wi-Fi.
+  const perAccount = (req) => (req.account ? `acc:${req.account.id}` : `ip:${req.ip}`);
   // Leitores de QR na portaria fazem muitas leituras seguidas: limite alto.
-  const scanLimiter = rateLimit({ ...limiterOpts, windowMs: 60_000, limit: 240, message: { error: 'too_many_requests' } });
+  const scanLimiter = rateLimit({
+    ...limiterOpts,
+    windowMs: 60_000,
+    limit: 240,
+    keyGenerator: perAccount,
+    message: { error: 'too_many_requests' },
+  });
 
   // Exportações geram arquivos inteiros com dados pessoais: limite baixo.
   const exportLimiter = rateLimit({
     ...limiterOpts,
     windowMs: 10 * 60_000,
     limit: 20,
+    keyGenerator: perAccount,
     message: { error: 'too_many_requests', message: 'Muitas exportações seguidas. Aguarde alguns minutos.' },
   });
 

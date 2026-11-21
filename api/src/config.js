@@ -67,6 +67,8 @@ function loadConfig(env = process.env) {
     sessionTtlHours: Number(env.SESSION_TTL_HOURS) || 72,
     corsOrigins: list(env.CORS_ORIGINS),
     trustProxy: env.TRUST_PROXY || '',
+    // Teto de logins/cadastros por IP a cada 15 min (o limite por conta é fixo: 20).
+    authIpLimit: Number(env.AUTH_IP_LIMIT) || 1000,
     timeZone: env.EVENT_TIME_ZONE || 'America/Sao_Paulo',
 
     // Primeiro funcionário, criado no boot se ainda não existir nenhum staff.
