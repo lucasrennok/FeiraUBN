@@ -1,0 +1,3 @@
+# Antes de cada commit: formata e corrige só os arquivos que estão no commit
+# (Prettier + ESLint na API, dart format no app). Commit com erro de lint não passa.
+npx lint-staged

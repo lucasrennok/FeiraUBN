@@ -7,11 +7,19 @@
 secrets/
 bq*.json
 
+# Dependências (raiz: husky, lint-staged, prettier, commitlint)
+node_modules/
+
 # API
 api/node_modules/
 api/*.sqlite
 api/*.sqlite-*
 api/mail-outbox/
+api/coverage/
+api/lcov.info
+api/reports/
+api/.stryker-tmp/
+reports/
 
 # Flutter
 mobile/.dart_tool/
@@ -35,3 +43,6 @@ params.json
 # e faça commit de android/ e ios/ — mas sem usesCleartextTraffic no release.
 mobile/android/
 mobile/ios/
+
+# Cache do Schemathesis (DAST local)
+api/.schemathesis/

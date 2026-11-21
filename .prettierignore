@@ -1,0 +1,14 @@
+# Prettier cuida de JS/JSON/YAML. Dart usa `dart format` (mobile/).
+node_modules/
+**/node_modules/
+mobile/
+**/package-lock.json
+api/coverage/
+api/reports/
+api/mail-outbox/
+api/.stryker-tmp/
+api/.schemathesis/
+reports/
+*.sqlite
+# Documentação: tabelas e listas ficam como estão.
+*.md

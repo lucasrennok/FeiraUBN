@@ -1,0 +1,2 @@
+# Mensagem no padrão Conventional Commits (feat:, fix:, docs:, chore: ...).
+npx --no -- commitlint --edit "$1"

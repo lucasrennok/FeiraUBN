@@ -1,0 +1,4 @@
+# Antes do push: lint completo e testes da API (SQLite, rápido).
+# Em emergência dá para pular com `git push --no-verify` (o CI roda tudo de novo).
+npm --prefix api run lint
+npm --prefix api test
