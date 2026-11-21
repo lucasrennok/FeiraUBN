@@ -126,7 +126,7 @@ Outros cuidados:
 - Senhas com scrypt.
 - Sessão por token opaco, guardado só como SHA-256.
 - Login que não revela se o e-mail existe.
-- Rate limit em login e cadastro.
+- Rate limit em login e cadastro: 20 tentativas a cada 15 min **por conta** (contra força bruta) e um teto por IP (`AUTH_IP_LIMIT`, padrão 1000). Contar por conta, e não por IP, é o que deixa a feira inteira entrar pelo mesmo Wi-Fi. As leituras de QR e as exportações também contam por conta (cada leitor tem o seu limite).
 - CPF guardado de duas formas: um HMAC (para achar e vincular a inscrição do Sympla) e uma cópia cifrada com AES-256-GCM (chave derivada de `PII_SECRET` por HKDF), que só é decifrada na hora de gerar o mailing. A API nunca devolve o CPF ao app. **Não troque `PII_SECRET` depois de ir para produção**: os CPFs já cifrados deixariam de abrir.
 - Etnia (raça/cor, categorias do IBGE) é dado sensível (LGPD art. 11): autodeclarada, com opção "Prefiro não informar", e coberta por consentimento específico no Termo de Aceite.
 - CNPJ validado pelos dígitos verificadores.
@@ -227,6 +227,17 @@ Tudo roda sozinho no GitHub Actions; o passo a passo de cada ferramenta está em
 | `ci.yml` (CI/CD) | todo push e pull request | Prettier, ESLint, commitlint, testes + cobertura (SQLite e PostgreSQL), `dart format`/`flutter analyze`/`flutter test`, Semgrep, hadolint, actionlint, zizmor, gitleaks, osv-scanner; depois, o deploy. Os testes da API e do app só rodam quando a parte deles muda |
 | `deploy-api.yml` (Deploy) | chamado pelo CI/CD ou à mão | só o que mudou: imagem da API (com cache) e/ou do site (Flutter web + Caddy), Trivy, ECR (mantém 5 imagens de cada), EC2 (SSM), backup diário no S3, confere `/health` e o site |
 | `security.yml` | segunda-feira de madrugada ou à mão | DAST (Schemathesis + OWASP ZAP), Trivy (imagem e configuração), Stryker |
+
+**Teste de carga (k6):** simula o pico da feira (participantes com o app aberto, portaria e estandes lendo QR) e falha se mais de 1% das requisições der erro ou se as respostas ficarem lentas. Só contra o ambiente local, com o seed:
+
+```powershell
+# instale o k6 uma vez: winget install k6 --source winget
+cd api; npm run seed:dev; npm start          # terminal 1
+k6 run loadtest/feira.js                      # terminal 2, na raiz do repositório
+k6 run -e PARTICIPANTES=1000 -e SUBIDA=2m loadtest/feira.js   # mais gente
+```
+
+Pare e suba a API de novo entre uma rodada e outra: os limites de requisição ficam na memória e acumulam. Resultado de referência (1 núcleo de CPU, SQLite): 1000 pessoas chegando em 2 minutos e 240 leituras de QR por minuto, sem erros; 95% dos logins em menos de 60 ms e das telas em menos de 40 ms. O gargalo é o login (o hash da senha usa cerca de 40 ms de CPU): cerca de 20 logins por segundo por núcleo.
 
 Toda rota da API precisa estar em `api/openapi.yaml` e na matriz de permissões (`api/test/authz-matrix.test.js`): o teste falha se faltar.
 

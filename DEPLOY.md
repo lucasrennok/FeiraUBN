@@ -56,7 +56,19 @@ Os testes pesados (fuzzing, DAST, mutation testing) rodam só nas máquinas temp
 
 1. Crie a conta em <https://aws.amazon.com/free>. Contas novas recebem créditos e um plano gratuito por tempo limitado ([detalhes do plano](https://dev.classmethod.jp/en/articles/try-new-aws-free-tier-2025/)).
 2. Ative **MFA no usuário root** e passe a usar um usuário administrador do IAM (ou o IAM Identity Center) no dia a dia.
-3. Em **Billing → Budgets**, crie um orçamento mensal (ex.: US$ 10) com alerta por e-mail.
+3. **Alerta de gastos (faça antes de criar qualquer recurso).** Veja primeiro qual é o seu plano em **Billing and Cost Management → Home** (ou **Free Tier**):
+   - **Plano gratuito (Free plan):** a AWS não cobra nada, mas a conta **é fechada** quando os créditos acabam ou quando passam 6 meses, e os recursos são apagados depois de 90 dias. Anote a **data de fim do plano**: se a feira for depois dela, você vai precisar mudar para o plano pago antes. O alerta abaixo serve para ver os créditos sendo gastos.
+   - **Plano pago:** o alerta avisa antes de a fatura crescer.
+
+   Para criar o alerta:
+   1. **Billing and Cost Management → Budgets → Create budget**.
+   2. Plano pago: escolha o modelo **Zero spend budget** (avisa no primeiro centavo cobrado), coloque seu e-mail e crie.
+   3. Os dois planos: crie outro, **Customize (advanced) → Cost budget**, período **Monthly**, valor **US$ 5** (ou o que quiser gastar por mês).
+      - Em **Advanced options**, **desmarque "Credits"** (e "Refunds"). Sem isso, o crédito "paga" tudo e o orçamento mostra US$ 0 mesmo com recursos ligados.
+   4. Alertas: **50%** e **80% do valor real (Actual)** e **100% do previsto (Forecasted)**, todos para o seu e-mail.
+   5. Em **Billing preferences**, deixe ligado **Receive AWS Free Tier alerts**: avisa quando um serviço chega perto do limite gratuito.
+
+   O alerta só avisa, não desliga nada. Ao receber um e-mail, confira em **Cost Explorer → Service** o que está gastando.
 4. Selecione a região **América do Sul (São Paulo) — sa-east-1** no canto superior direito.
 
 ### 2.2 Repositório de imagens (ECR)
@@ -234,6 +246,7 @@ No repositório, em **Settings**:
 
 1. **Environments → New environment →** `production`.
    - Opcional: em "Required reviewers", coloque você mesmo. Assim cada deploy espera sua aprovação.
+   - Em **Deployment branches and tags**, escolha **Selected branches and tags** e adicione `master`: só a `master` pode publicar em produção.
 2. **Secrets and variables → Actions → Variables → New repository variable:**
 
 | Nome | Exemplo |
@@ -249,6 +262,42 @@ Nenhum desses valores é segredo: a segurança vem do OIDC e das políticas do I
 3. **Primeiro deploy (manual):** **Actions → Deploy → Run workflow**, com **API** e **site** marcados. Depois disso, cada push publica sozinho só o que mudou (API e/ou site), depois de todas as verificações do CI/CD.
 4. O último passo confere `https://SEU_DOMINIO/health` e `https://SEU_DOMINIO/`. No navegador: o site abre na raiz, e `/health` mostra `{"ok":true,"db":"postgres",...}`.
 5. Entre no app com o `BOOTSTRAP_STAFF_EMAIL`. Pelo app ou pela API você cria outros funcionários e aprova empresas.
+
+### 3.1 Proteger a `master`
+
+Sem proteção, um push direto na `master` publica em produção mesmo que o CI falhe depois, e um `push --force` apaga histórico. A proteção obriga a passar por um pull request com o CI verde.
+
+**Plano necessário:** num repositório **privado**, a proteção de branch (e as regras do environment do passo 1) só funciona com o **GitHub Pro**. Como estudante, você consegue o Pro de graça pelo [GitHub Student Developer Pack](https://education.github.com/pack): entre com o e-mail da PUC e mande a comprovação de matrícula. A aprovação costuma levar alguns dias.
+
+Com o Pro ativo, em **Settings → Rules → Rulesets → New ruleset → New branch ruleset**:
+
+1. **Nome:** `proteger-master`. **Enforcement status:** `Active`.
+2. **Target branches → Add target → Include default branch** (a `master`).
+3. Marque:
+   - **Restrict deletions** e **Block force pushes**.
+   - **Require a pull request before merging.** Trabalhando sozinho, deixe "Required approvals" em **0**; com o grupo, coloque **1** para alguém revisar.
+   - **Require status checks to pass**, com **Add checks**:
+     - `O que mudou?`
+     - `Qualidade (Prettier, ESLint, commitlint)`
+     - `API (testes + cobertura)`
+     - `App Flutter (format, analyze, test)`
+     - `SAST (Semgrep, hadolint, actionlint, zizmor)`
+     - `Segredos (gitleaks)`
+     - `Dependências (osv-scanner)`
+
+     Os nomes só aparecem na busca depois de o CI rodar pelo menos uma vez. Quando um job é pulado porque a parte dele não mudou, o GitHub conta como aprovado.
+4. **Bypass list:** deixe vazia. Se quiser uma saída de emergência, adicione **Repository admin** com a opção **For pull requests only**.
+5. **Create.**
+
+**Como fica o dia a dia:**
+
+```bash
+git switch -c feat/minha-mudanca
+# ... commits ...
+git push -u origin feat/minha-mudanca
+```
+
+No GitHub, abra o pull request. O CI roda e, verde, aparece o botão **Merge**. Depois do merge, o CI roda na `master` e faz o deploy.
 
 ---
 
@@ -290,6 +339,27 @@ sudo docker compose restart api           # reinicia a API (ex.: depois de edita
 - **Backups:** com `BACKUP_S3_BUCKET` preenchido, um backup por dia vai para o S3 (passo 2.9). Com RDS, ele também faz o backup automático dele; antes do evento, faça ainda um snapshot manual.
 - **Atualizar:** basta `git push` na `master`.
 - **Voltar uma versão:** em **Actions → CI/CD**, abra a execução da versão boa e use "Re-run jobs" no job **Deploy na AWS** (ou rode **Deploy → Run workflow** escolhendo o commit). O ECR guarda as 5 últimas versões de cada imagem.
+
+## Antes da feira
+
+1. **Teste de carga** na sua máquina, com o seed (veja "Teste de carga" no README). Não rode contra produção.
+2. **Teste de restauração do backup** pelo menos uma vez (passo 2.9).
+3. Confira a **data de fim do plano gratuito** da AWS (passo 2.1) e os alertas de orçamento.
+4. Na véspera: snapshot do banco e um deploy manual para garantir que está tudo na última versão.
+5. **Wi-Fi do local:** todos saem pelo mesmo IP. A API limita os logins por conta (20 a cada 15 min) e só tem um teto alto por IP (`AUTH_IP_LIMIT`, padrão 1000 a cada 15 min). Se esperar mais gente entrando ao mesmo tempo, aumente no `.env`.
+
+## Próximos passos de segurança
+
+Já feitos: alerta de gastos, proteção da `master` e teste de carga. Faltam, em ordem de prioridade:
+
+- [ ] **Dependabot:** PRs automáticos com atualizações de segurança do npm, do pub, das imagens Docker e das Actions (fixadas por SHA, sem ele nunca recebem correção).
+- [ ] **Testar a restauração do backup** (passo 2.9).
+- [ ] **EC2:** exigir IMDSv2 (**Actions → Instance settings → Modify instance metadata options → IMDSv2: Required**) e manter a porta 22 fechada (o deploy usa SSM).
+- [ ] **Segredos no SSM Parameter Store** (nível padrão gratuito) em vez do `.env` solto na EC2.
+- [ ] **Cadeia de suprimentos:** SBOM da imagem e attestation do GitHub no deploy (prova que a imagem em produção saiu do CI).
+- [ ] **MobSF no APK:** permissões, segredos embutidos e configuração de rede do app Android.
+- [ ] **Monitor de disponibilidade** (ex.: UptimeRobot, gratuito) chamando `/health` a cada 5 minutos durante a feira.
+- [ ] **LGPD:** documentar quais dados pessoais ficam guardados, por quanto tempo e quem acessa (dá para usar o LINDDUN).
 
 ## Depois da feira (para não pagar à toa)
 
