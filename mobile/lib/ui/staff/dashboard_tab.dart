@@ -43,7 +43,8 @@ class DashboardTab extends StatelessWidget {
             ),
             const SectionTitle('Movimento por dia'),
             if (d.days.isEmpty)
-              const Padding(padding: EdgeInsets.all(16), child: Text('Ainda não há leituras nem dias do evento cadastrados.')),
+              const Padding(
+                  padding: EdgeInsets.all(16), child: Text('Ainda não há leituras nem dias do evento cadastrados.')),
             for (final day in d.days)
               Card(
                 margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -53,13 +54,22 @@ class DashboardTab extends StatelessWidget {
                     Row(children: [
                       Expanded(child: Text(day.title, style: Theme.of(context).textTheme.titleMedium)),
                       TextButton(
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AbsentScreen(day: day.day))),
+                        onPressed: () =>
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => AbsentScreen(day: day.day))),
                         child: Text('${day.absent} faltas'),
                       ),
                     ]),
                     _Bar(label: 'Entradas', value: day.checkins, max: maxDay, color: Colors.green.shade600),
-                    _Bar(label: 'Leituras nos estandes', value: day.interests, max: maxDay, color: Colors.indigo.shade400),
-                    _Bar(label: 'Visitantes únicos nos estandes', value: day.uniqueVisitorsAtStands, max: maxDay, color: Colors.orange.shade600),
+                    _Bar(
+                        label: 'Leituras nos estandes',
+                        value: day.interests,
+                        max: maxDay,
+                        color: Colors.indigo.shade400),
+                    _Bar(
+                        label: 'Visitantes únicos nos estandes',
+                        value: day.uniqueVisitorsAtStands,
+                        max: maxDay,
+                        color: Colors.orange.shade600),
                   ]),
                 ),
               ),

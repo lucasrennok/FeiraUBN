@@ -52,7 +52,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 8),
                   Text('Feira UBN', textAlign: TextAlign.center, style: theme.textTheme.headlineMedium),
                   const SizedBox(height: 4),
-                  Text('Entre para ver seu QR Code de acesso', textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
+                  Text('Entre para ver seu QR Code de acesso',
+                      textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
                   const SizedBox(height: 32),
                   TextFormField(
                     controller: _email,
@@ -90,7 +91,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   OutlinedButton.icon(
                     icon: const Icon(Icons.person_add_alt),
                     label: const Text('Sou participante — criar conta'),
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterParticipantScreen())),
+                    onPressed: () =>
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterParticipantScreen())),
                   ),
                   const Padding(
                     padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
@@ -105,7 +107,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   OutlinedButton.icon(
                     icon: const Icon(Icons.business),
                     label: const Text('Sou empresa — solicitar participação'),
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterCompanyScreen())),
+                    onPressed: () =>
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterCompanyScreen())),
                   ),
                 ]),
               ),

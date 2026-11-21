@@ -30,10 +30,13 @@ class Participant {
   final String? university;
   final String? course;
   final String? linkedinUrl;
+
   /// Autodeclaração (categorias do IBGE); veja [ethnicities].
   final String? ethnicity;
+
   /// O CPF nunca volta da API; só se ele já foi informado.
   final bool hasCpf;
+
   /// Obrigatórios que faltam: ethnicity | course | phone | cpf.
   final List<String> missingFields;
 
@@ -83,9 +86,11 @@ class Company {
   final String? contactEmail;
   final String? contactPhone;
   final DateTime? createdAt;
+
   /// Posição do estande no mapa (0 a 1 da largura/altura da planta).
   final double? mapX;
   final double? mapY;
+
   /// Permissão (dada pela organização) de exportar o mailing do evento.
   final bool mailingAccess;
 
@@ -155,13 +160,17 @@ class Account {
   final Company? company;
   final String? username;
   final String? jobTitle;
+
   /// Empresa: owner (conta principal) ou member (funcionário).
   final String? companyRole;
+
   /// Aceitou o Termo de Aceite na versão atual?
   final bool termsAccepted;
+
   /// Participante com todos os obrigatórios preenchidos (nome, etnia, curso,
   /// e-mail, CPF e telefone). Sem isso, o app pede os dados antes do termo.
   final bool profileComplete;
+
   /// JSON original, guardado no aparelho para abrir o app sem internet.
   final Map<String, dynamic> raw;
 
@@ -234,8 +243,10 @@ class InterestEntry {
   final String? note;
   final int? rating;
   final Participant participant;
+
   /// Já sorteado em algum sorteio desta empresa.
   final bool awarded;
+
   /// Quem da empresa leu o QR (conta principal ou funcionário).
   final String? scannedBy;
 
@@ -275,6 +286,7 @@ class Terms {
 // ── Mapa do evento ─────────────────────────────────────────────────────────
 class StandInfo {
   final Company company;
+
   /// A empresa leu o QR da pessoa no estande: é isso que marca o estande como
   /// visitado (automático; não existe marcação manual).
   final DateTime? scannedAt;
@@ -450,7 +462,8 @@ class Raffle {
         eligibleCount: _int(j['eligibleCount']),
         drawnAt: _date(j['drawnAt']),
         drawnBy: j['drawnBy'] as String?,
-        winners: ((j['winners'] as List?) ?? const []).map((w) => Participant.fromJson(w as Map<String, dynamic>)).toList(),
+        winners:
+            ((j['winners'] as List?) ?? const []).map((w) => Participant.fromJson(w as Map<String, dynamic>)).toList(),
       );
 }
 
@@ -461,7 +474,12 @@ class RaffleBoard {
   final int maxPerDraw;
   final List<Raffle> raffles;
 
-  RaffleBoard({required this.interested, required this.awarded, required this.eligible, required this.maxPerDraw, required this.raffles});
+  RaffleBoard(
+      {required this.interested,
+      required this.awarded,
+      required this.eligible,
+      required this.maxPerDraw,
+      required this.raffles});
 
   factory RaffleBoard.fromJson(Map<String, dynamic> j) => RaffleBoard(
         interested: _int(j['interested']),
@@ -477,11 +495,17 @@ class ExportFile {
   final String fileName;
   final String mimeType;
   final int rows;
+
   /// Senha de abertura. Só existe nesta resposta: o servidor não guarda.
   final String password;
   final List<int> bytes;
 
-  ExportFile({required this.fileName, required this.mimeType, required this.rows, required this.password, required this.bytes});
+  ExportFile(
+      {required this.fileName,
+      required this.mimeType,
+      required this.rows,
+      required this.password,
+      required this.bytes});
 }
 
 /// Arquivo baixado da API (ex.: QR Code em PNG ou PDF).

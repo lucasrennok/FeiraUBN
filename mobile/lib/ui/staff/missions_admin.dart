@@ -58,7 +58,8 @@ class _MissionsAdminTabState extends State<MissionsAdminTab> {
             if (list.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(24),
-                child: Text('Nenhuma missão cadastrada. Crie a missão geral, por exemplo "Visite 5 estandes".', textAlign: TextAlign.center),
+                child: Text('Nenhuma missão cadastrada. Crie a missão geral, por exemplo "Visite 5 estandes".',
+                    textAlign: TextAlign.center),
               ),
             for (final m in list)
               Card(
@@ -71,7 +72,8 @@ class _MissionsAdminTabState extends State<MissionsAdminTab> {
                     '${m.completedCount} concluíram · ${m.redeemedCount} retiraram o prêmio',
                   ].join('\n')),
                   isThreeLine: true,
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MissionCompletionsScreen(mission: m))),
+                  onTap: () =>
+                      Navigator.push(context, MaterialPageRoute(builder: (_) => MissionCompletionsScreen(mission: m))),
                   trailing: IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(m)),
                 ),
               ),
@@ -173,7 +175,9 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(editing ? 'Editar missão' : 'Nova missão'),
-        actions: [if (editing) IconButton(tooltip: 'Excluir', onPressed: _delete, icon: const Icon(Icons.delete_outline))],
+        actions: [
+          if (editing) IconButton(tooltip: 'Excluir', onPressed: _delete, icon: const Icon(Icons.delete_outline))
+        ],
       ),
       body: Form(
         key: _form,
@@ -233,7 +237,8 @@ class _MissionFormScreenState extends State<MissionFormScreen> {
               },
             ),
           const SizedBox(height: 12),
-          TextFormField(controller: _reward, decoration: const InputDecoration(labelText: 'Prêmio', hintText: 'Ex.: Caneca UBN')),
+          TextFormField(
+              controller: _reward, decoration: const InputDecoration(labelText: 'Prêmio', hintText: 'Ex.: Caneca UBN')),
           const SizedBox(height: 12),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -273,7 +278,9 @@ class MissionCompletionsScreen extends StatelessWidget {
                       title: Text(c.participant.name),
                       subtitle: Text([
                         c.participant.subtitle,
-                        c.redeemedAt != null ? 'Prêmio entregue em ${formatDateTime(c.redeemedAt)}' : 'Prêmio ainda não retirado',
+                        c.redeemedAt != null
+                            ? 'Prêmio entregue em ${formatDateTime(c.redeemedAt)}'
+                            : 'Prêmio ainda não retirado',
                       ].where((s) => s.isNotEmpty).join('\n')),
                     );
                   },
@@ -328,7 +335,8 @@ class _RewardDeskScreenState extends State<RewardDeskScreen> {
     try {
       final result = await api.redeemMission(m.id, _qr!);
       if (!mounted) return;
-      showSnack(context, result == 'redeemed' ? 'Prêmio "${m.reward ?? m.title}" entregue' : 'Este prêmio já tinha sido entregue');
+      showSnack(context,
+          result == 'redeemed' ? 'Prêmio "${m.reward ?? m.title}" entregue' : 'Este prêmio já tinha sido entregue');
       await _load();
     } on ApiException catch (e) {
       if (mounted) showSnack(context, e.message, error: true);
@@ -351,7 +359,9 @@ class _RewardDeskScreenState extends State<RewardDeskScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : l == null
-              ? const EmptyState(icon: Icons.card_giftcard, text: 'Leia o QR Code do participante para ver as missões e entregar os prêmios.')
+              ? const EmptyState(
+                  icon: Icons.card_giftcard,
+                  text: 'Leia o QR Code do participante para ver as missões e entregar os prêmios.')
               : ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 96), children: [
                   ListTile(
                     leading: const CircleAvatar(child: Icon(Icons.person)),
@@ -362,7 +372,9 @@ class _RewardDeskScreenState extends State<RewardDeskScreen> {
                     Card(
                       child: ListTile(
                         leading: Icon(
-                          m.redeemedAt != null ? Icons.card_giftcard : (m.completed ? Icons.check_circle : Icons.timelapse),
+                          m.redeemedAt != null
+                              ? Icons.card_giftcard
+                              : (m.completed ? Icons.check_circle : Icons.timelapse),
                           color: m.completed && m.redeemedAt == null ? const Color(0xFF2E7D32) : null,
                         ),
                         title: Text(m.title),

@@ -5,7 +5,7 @@ const { Sequelize } = require('sequelize');
 const { defineModels } = require('../models');
 
 function createSequelize(databaseUrl, { logging = false } = {}) {
-  const log = logging ? console.log : false; // eslint-disable-line no-console
+  const log = logging ? console.log : false;
   if (databaseUrl.startsWith('sqlite:')) {
     const file = databaseUrl.slice('sqlite:'.length) || ':memory:';
     return new Sequelize({

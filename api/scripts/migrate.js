@@ -10,4 +10,7 @@ const { runMigrations } = require('../src/db/migrate');
   const done = await runMigrations(sequelize);
   console.log(done.length ? `migrações aplicadas: ${done.map((m) => m.name).join(', ')}` : 'banco já está atualizado');
   await sequelize.close();
-})().catch((err) => { console.error(err); process.exit(1); });
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

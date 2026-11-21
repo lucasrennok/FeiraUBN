@@ -44,7 +44,10 @@ class _MailingAccessScreenState extends State<MailingAccessScreen> {
 
   void _apply(List<Company> list) {
     if (!mounted) return;
-    final allowed = {for (final c in list) if (c.mailingAccess) c.id};
+    final allowed = {
+      for (final c in list)
+        if (c.mailingAccess) c.id
+    };
     setState(() {
       _companies = list;
       _saved = allowed;
@@ -111,15 +114,17 @@ class _MailingAccessScreenState extends State<MailingAccessScreen> {
                       child: ListTile(
                         leading: Icon(Icons.lock_person_outlined),
                         title: Text('Quem pode exportar o mailing do evento'),
-                        subtitle: Text('Empresas marcadas baixam CSV/Excel com senha contendo nome, etnia, curso, e-mail, '
-                            'CPF e telefone de todos os participantes que aceitaram o Termo de Aceite. '
-                            'Toda empresa nova começa sem permissão.'),
+                        subtitle:
+                            Text('Empresas marcadas baixam CSV/Excel com senha contendo nome, etnia, curso, e-mail, '
+                                'CPF e telefone de todos os participantes que aceitaram o Termo de Aceite. '
+                                'Toda empresa nova começa sem permissão.'),
                       ),
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
                       child: TextField(
-                        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar empresa', isDense: true),
+                        decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search), hintText: 'Buscar empresa', isDense: true),
                         onChanged: (v) => setState(() => _filter = v.trim().toLowerCase()),
                       ),
                     ),
@@ -146,7 +151,8 @@ class _MailingAccessScreenState extends State<MailingAccessScreen> {
                                   return CheckboxListTile(
                                     controlAffinity: ListTileControlAffinity.leading,
                                     value: _checked.contains(c.id),
-                                    onChanged: (v) => setState(() => v == true ? _checked.add(c.id) : _checked.remove(c.id)),
+                                    onChanged: (v) =>
+                                        setState(() => v == true ? _checked.add(c.id) : _checked.remove(c.id)),
                                     title: Text(c.name),
                                     subtitle: Text([
                                       if (c.tierLabel.isNotEmpty) 'Cota ${c.tierLabel}',
@@ -163,7 +169,8 @@ class _MailingAccessScreenState extends State<MailingAccessScreen> {
                         padding: const EdgeInsets.all(12),
                         child: SizedBox(
                           width: double.infinity,
-                          child: BusyButton(label: 'Salvar permissões', icon: Icons.save_outlined, onPressed: _dirty ? _save : null),
+                          child: BusyButton(
+                              label: 'Salvar permissões', icon: Icons.save_outlined, onPressed: _dirty ? _save : null),
                         ),
                       ),
                     ),

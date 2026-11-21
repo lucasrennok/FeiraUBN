@@ -47,7 +47,16 @@ module.exports = {
   },
 
   async down({ context: { queryInterface } }) {
-    for (const t of ['export_logs', 'raffle_winners', 'raffles', 'mission_redemptions', 'missions', 'stand_notes', 'terms_acceptances', 'settings']) {
+    for (const t of [
+      'export_logs',
+      'raffle_winners',
+      'raffles',
+      'mission_redemptions',
+      'missions',
+      'stand_notes',
+      'terms_acceptances',
+      'settings',
+    ]) {
       await queryInterface.dropTable(t);
     }
     await queryInterface.removeIndex('accounts', 'accounts_username_unique');

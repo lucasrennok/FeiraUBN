@@ -128,7 +128,10 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
             validator: (v) => (v == null || v.length < 8) ? 'Mínimo de 8 caracteres' : null,
           ),
           const SizedBox(height: 12),
-          TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone')),
+          TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Telefone')),
           const SizedBox(height: 12),
           TextFormField(
             controller: _website,
@@ -141,7 +144,8 @@ class _RegisterCompanyScreenState extends State<RegisterCompanyScreen> {
             controller: _description,
             maxLines: 4,
             maxLength: 2000,
-            decoration: const InputDecoration(labelText: 'Descrição (aparece para os participantes)', alignLabelWithHint: true),
+            decoration:
+                const InputDecoration(labelText: 'Descrição (aparece para os participantes)', alignLabelWithHint: true),
           ),
           TermsCheckboxField(onChanged: (v) => _terms = v),
           const SizedBox(height: 12),

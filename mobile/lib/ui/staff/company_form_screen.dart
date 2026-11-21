@@ -34,7 +34,18 @@ class _StaffCompanyFormScreenState extends State<StaffCompanyFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _cnpj, _location, _website, _description, _contact, _contactEmail, _phone, _loginEmail, _password]) {
+    for (final c in [
+      _name,
+      _cnpj,
+      _location,
+      _website,
+      _description,
+      _contact,
+      _contactEmail,
+      _phone,
+      _loginEmail,
+      _password
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -139,7 +150,10 @@ class _StaffCompanyFormScreenState extends State<StaffCompanyFormScreen> {
             validator: (v) => (v == null || v.trim().isEmpty || v.contains('@')) ? null : 'E-mail inválido',
           ),
           const SizedBox(height: 12),
-          TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone')),
+          TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Telefone')),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

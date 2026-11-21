@@ -31,8 +31,16 @@ void main() {
 
     // Conta antiga: faltam dados obrigatórios; o app pede antes do termo.
     final antiga = Account.fromJson({
-      'id': 5, 'role': 'participant', 'email': 'a@x.dev', 'termsAccepted': false, 'profileComplete': false,
-      'participant': {'id': 6, 'name': 'Antiga', 'missingFields': ['ethnicity', 'cpf']},
+      'id': 5,
+      'role': 'participant',
+      'email': 'a@x.dev',
+      'termsAccepted': false,
+      'profileComplete': false,
+      'participant': {
+        'id': 6,
+        'name': 'Antiga',
+        'missingFields': ['ethnicity', 'cpf']
+      },
     });
     expect(antiga.profileComplete, isFalse);
     expect(antiga.participant!.missingFields, ['ethnicity', 'cpf']);
@@ -93,7 +101,8 @@ void main() {
   });
 
   test('Mission calcula o progresso', () {
-    final m = Mission.fromJson({'id': 1, 'title': 'Explorador', 'type': 'stands_visited', 'target': 4, 'current': 1, 'completed': false});
+    final m = Mission.fromJson(
+        {'id': 1, 'title': 'Explorador', 'type': 'stands_visited', 'target': 4, 'current': 1, 'completed': false});
     expect(m.progress, 0.25);
     // Visitado só quando a empresa leu o QR (sem marcação manual).
     final s = StandInfo.fromJson({

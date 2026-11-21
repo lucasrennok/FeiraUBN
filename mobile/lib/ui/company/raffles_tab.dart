@@ -38,7 +38,9 @@ class _RafflesTabState extends State<RafflesTab> {
                   validator: (v) => (v == null || v.trim().length < 2) ? 'Obrigatório' : null,
                 ),
                 const SizedBox(height: 12),
-                TextFormField(controller: prize, decoration: const InputDecoration(labelText: 'Prêmio', hintText: 'Ex.: Fone de ouvido')),
+                TextFormField(
+                    controller: prize,
+                    decoration: const InputDecoration(labelText: 'Prêmio', hintText: 'Ex.: Fone de ouvido')),
                 const SizedBox(height: 16),
                 Row(children: [
                   const Expanded(child: Text('Quantas pessoas sortear?')),
@@ -48,7 +50,8 @@ class _RafflesTabState extends State<RafflesTab> {
                   ),
                   Text('$count', style: Theme.of(ctx).textTheme.titleLarge),
                   IconButton(
-                    onPressed: count < board.eligible && count < board.maxPerDraw ? () => setLocal(() => count++) : null,
+                    onPressed:
+                        count < board.eligible && count < board.maxPerDraw ? () => setLocal(() => count++) : null,
                     icon: const Icon(Icons.add_circle_outline),
                   ),
                 ]),
@@ -182,7 +185,8 @@ class _WinnersDialog extends StatelessWidget {
           if (partial)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('Foram pedidas ${raffle.requested} pessoas, mas só ${raffle.winners.length} ainda não tinham sido premiadas.'),
+              child: Text(
+                  'Foram pedidas ${raffle.requested} pessoas, mas só ${raffle.winners.length} ainda não tinham sido premiadas.'),
             ),
           const Divider(),
           for (final w in raffle.winners) _WinnerTile(p: w),

@@ -14,9 +14,15 @@ const { rosterQuery } = require('../src/integrations/bigquery');
 async function makeFairMonitorDb() {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-')), 'fair-monitor.db');
   const db = new Sequelize({ dialect: 'sqlite', storage: file, logging: false });
-  await db.query(`CREATE TABLE stands (id INTEGER PRIMARY KEY, name TEXT, token TEXT, slug TEXT, tier TEXT, logo TEXT, logo_bg TEXT, created_at TEXT)`);
-  await db.query(`CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, email TEXT, phone TEXT, whatsapp TEXT, cpf TEXT, linkedin TEXT, university TEXT, course TEXT, gender TEXT)`);
-  await db.query(`INSERT INTO stands VALUES (1,'DHL','aaaabbbbccccdddd0000111122223333','dhl','master','/img/stands/dhl.jpg','light',''),(2,'Ambev','eeeeffff00001111222233334444aaaa','ambev','jornada','/img/stands/ambev.png','light','')`);
+  await db.query(
+    `CREATE TABLE stands (id INTEGER PRIMARY KEY, name TEXT, token TEXT, slug TEXT, tier TEXT, logo TEXT, logo_bg TEXT, created_at TEXT)`
+  );
+  await db.query(
+    `CREATE TABLE participants (id INTEGER PRIMARY KEY, name TEXT, email TEXT, phone TEXT, whatsapp TEXT, cpf TEXT, linkedin TEXT, university TEXT, course TEXT, gender TEXT)`
+  );
+  await db.query(
+    `INSERT INTO stands VALUES (1,'DHL','aaaabbbbccccdddd0000111122223333','dhl','master','/img/stands/dhl.jpg','light',''),(2,'Ambev','eeeeffff00001111222233334444aaaa','ambev','jornada','/img/stands/ambev.png','light','')`
+  );
   await db.query(`INSERT INTO participants VALUES
     (1001,'Maria Souza','maria@sympla.dev','(19) 98888-1111','5519988881111','12345678909','https://www.linkedin.com/in/maria-s','Unicamp','Economia','x'),
     (1002,'José Lima','jose@sympla.dev',NULL,NULL,'98765432100',NULL,'USP','Direito','y')`);
@@ -26,7 +32,10 @@ async function makeFairMonitorDb() {
 
 test('importa inscritos e estandes do banco do fair-monitor; participante reivindica a inscrição com CPF', async () => {
   const fmDb = await makeFairMonitorDb();
-  const t = await makeApp({ fairMonitor: { dbPath: fmDb, baseUrl: 'http://fm.local', timeoutMs: 1000 }, roster: { source: 'fair-monitor-sqlite' } });
+  const t = await makeApp({
+    fairMonitor: { dbPath: fmDb, baseUrl: 'http://fm.local', timeoutMs: 1000 },
+    roster: { source: 'fair-monitor-sqlite' },
+  });
   const staff = await t.login('staff@test.dev', 'staffpass123');
 
   const imp = await t.api('post', '/staff/integrations/roster/import', staff).send({});
@@ -38,12 +47,20 @@ test('importa inscritos e estandes do banco do fair-monitor; participante reivin
   const stands = await t.api('post', '/staff/integrations/fair-monitor/import-stands', staff).send({});
   assert.deepEqual(stands.body, { created: 2, updated: 0, total: 2 });
   const vitrine = await t.api('get', '/companies');
-  assert.deepEqual(vitrine.body.companies.map((c) => c.name), ['Ambev', 'DHL']);
+  assert.deepEqual(
+    vitrine.body.companies.map((c) => c.name),
+    ['Ambev', 'DHL']
+  );
 
   // Mesmo e-mail da inscrição: CPF é obrigatório; CPF errado recusa; certo vincula.
   const base = {
-    name: 'Maria', email: 'maria@sympla.dev', password: 'senha12345', acceptTerms: true,
-    ethnicity: 'preta', phone: '(19) 98888-0000', course: 'Direito',
+    name: 'Maria',
+    email: 'maria@sympla.dev',
+    password: 'senha12345',
+    acceptTerms: true,
+    ethnicity: 'preta',
+    phone: '(19) 98888-0000',
+    course: 'Direito',
   };
   const noCpf = await t.api('post', '/auth/register/participant').send(base);
   assert.equal(noCpf.status, 400);
@@ -112,7 +129,12 @@ test('cliente HTTP do fair-monitor: envia a visita no formato da API dele e trat
     interest: { clientKey: 'k-1', capturedAt: new Date('2026-10-20T15:00:00Z') },
   };
   assert.deepEqual(await client.forwardVisit(args), { status: 'sent' });
-  assert.deepEqual(received[0], { token: 'abc123abc123abc1', participantId: '1001', clientKey: 'ubn-app:k-1', capturedAt: '2026-10-20T15:00:00.000Z' });
+  assert.deepEqual(received[0], {
+    token: 'abc123abc123abc1',
+    participantId: '1001',
+    clientKey: 'ubn-app:k-1',
+    capturedAt: '2026-10-20T15:00:00.000Z',
+  });
   mode = 'closed';
   assert.equal((await client.forwardVisit(args)).status, 'failed');
   assert.equal((await client.forwardVisit({ ...args, participant: { badgeId: null } })).status, 'skipped');

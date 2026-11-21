@@ -19,7 +19,7 @@ const INSTRUCTIONS = [
 function pdfSafe(s) {
   return String(s || '')
     .normalize('NFC')
-    .replace(/[^\x20-\x7E -ÿ–—‘’“”•…]/g, '?');
+    .replace(/[^\x20-\x7E\u00A0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/gu, '?');
 }
 
 function escapeHtml(s) {
@@ -97,6 +97,9 @@ function qrDeliveryService({ models, qr, mailer }) {
     const first = String(participant.name || '').split(/\s+/)[0];
     const badge = participant.badgeId ? `Inscrição nº ${participant.badgeId}` : '';
 
+    const badgeHtml = badge ? '<br>' + escapeHtml(badge) : '';
+    const itemsHtml = INSTRUCTIONS.map((l) => '<li>' + escapeHtml(l) + '</li>').join('');
+
     await mailer.send({
       to,
       subject: `Seu QR Code de entrada - ${EVENT_NAME}`,
@@ -112,13 +115,16 @@ function qrDeliveryService({ models, qr, mailer }) {
       ]
         .filter((l, i, a) => l !== '' || a[i - 1] !== '')
         .join('\n'),
+      // Todo valor vindo do usuário passa por escapeHtml (nome, inscrição); o
+      // resto são constantes do código.
+      // nosemgrep: javascript.lang.security.html-in-template-string
       html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:520px;margin:auto">
   <h2 style="color:#14458c;margin-bottom:4px">${EVENT_NAME}</h2>
   <p>Olá, <strong>${escapeHtml(first)}</strong>!</p>
   <p>Este é o seu QR Code de entrada. Ele também vai anexado como imagem (PNG) e em PDF.</p>
   <p style="text-align:center"><img src="cid:qr-entrada" alt="QR Code de entrada" width="280" height="280" style="width:280px;height:280px"></p>
-  <p style="text-align:center;margin-top:0"><strong>${escapeHtml(participant.name)}</strong>${badge ? `<br>${escapeHtml(badge)}` : ''}</p>
-  <ul style="color:#444;font-size:14px">${INSTRUCTIONS.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>
+  <p style="text-align:center;margin-top:0"><strong>${escapeHtml(participant.name)}</strong>${badgeHtml}</p>
+  <ul style="color:#444;font-size:14px">${itemsHtml}</ul>
   <p style="color:#666;font-size:13px">Você também encontra o QR no app, na aba "QR Code".</p>
 </div>`,
       attachments: [
@@ -154,4 +160,4 @@ function qrDeliveryService({ models, qr, mailer }) {
   return { file, email, sendOnce, png, pdf };
 }
 
-module.exports = { qrDeliveryService, pdfSafe, EVENT_NAME };
+module.exports = { qrDeliveryService, pdfSafe, escapeHtml, EVENT_NAME };

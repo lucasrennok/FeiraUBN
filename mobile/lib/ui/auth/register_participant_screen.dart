@@ -193,7 +193,8 @@ class _RegisterParticipantScreenState extends State<RegisterParticipantScreen> {
           const DataSharingNotice(),
           const SizedBox(height: 4),
           TermsCheckboxField(
-            label: 'Li e aceito o Termo de Aceite, incluindo o compartilhamento obrigatório dos meus dados com as empresas do evento',
+            label:
+                'Li e aceito o Termo de Aceite, incluindo o compartilhamento obrigatório dos meus dados com as empresas do evento',
             onChanged: (v) => _terms = v,
           ),
           const SizedBox(height: 12),

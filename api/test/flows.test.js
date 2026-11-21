@@ -14,8 +14,14 @@ test.after(async () => t.close());
 async function approvedCompany(name = 'Empresa X', extra = {}) {
   const email = `${name.replace(/\W/g, '').toLowerCase()}${Date.now()}@empresa.dev`;
   const reg = await t.api('post', '/auth/register/company').send({
-    companyName: name, cnpj: '11.222.333/0001-81', contactName: 'Recrutadora', email, password: 'empresa123',
-    description: 'Descrição da empresa', acceptTerms: true, ...extra,
+    companyName: name,
+    cnpj: '11.222.333/0001-81',
+    contactName: 'Recrutadora',
+    email,
+    password: 'empresa123',
+    description: 'Descrição da empresa',
+    acceptTerms: true,
+    ...extra,
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const id = reg.body.account.company.id;
@@ -45,7 +51,9 @@ test('1. QR de entrada: emite, lê na portaria, é idempotente e revogável', as
   assert.equal(again.body.result, 'already_checked_in');
 
   // Outro dia conta separado (feira de vários dias).
-  const dayTwo = await t.api('post', '/staff/checkins', staff).send({ qr, clientKey: t.key(), capturedAt: new Date(Date.now() - 2 * 24 * 3600_000).toISOString() });
+  const dayTwo = await t
+    .api('post', '/staff/checkins', staff)
+    .send({ qr, clientKey: t.key(), capturedAt: new Date(Date.now() - 2 * 24 * 3600_000).toISOString() });
   assert.equal(dayTwo.status, 201);
 
   // QR inventado no formato certo e QR revogado: mesma resposta 404.
@@ -61,7 +69,12 @@ test('1. QR de entrada: emite, lê na portaria, é idempotente e revogável', as
 
 test('2. empresa: solicita, fica pendente, staff aprova ou recusa', async () => {
   const reg = await t.api('post', '/auth/register/company').send({
-    companyName: 'Startup Pendente', cnpj: '11222333000181', contactName: 'Joana', email: 'joana@startup.dev', password: 'empresa123', acceptTerms: true,
+    companyName: 'Startup Pendente',
+    cnpj: '11222333000181',
+    contactName: 'Joana',
+    email: 'joana@startup.dev',
+    password: 'empresa123',
+    acceptTerms: true,
   });
   assert.equal(reg.status, 201);
   assert.equal(reg.body.account.company.status, 'pending');
@@ -77,7 +90,12 @@ test('2. empresa: solicita, fica pendente, staff aprova ou recusa', async () => 
 
   // CNPJ inválido é recusado.
   const bad = await t.api('post', '/auth/register/company').send({
-    companyName: 'Fake', cnpj: '11222333000182', contactName: 'X', email: 'fake@x.dev', password: 'empresa123', acceptTerms: true,
+    companyName: 'Fake',
+    cnpj: '11222333000182',
+    contactName: 'X',
+    email: 'fake@x.dev',
+    password: 'empresa123',
+    acceptTerms: true,
   });
   assert.equal(bad.status, 400);
 
@@ -170,7 +188,12 @@ test('login não revela se o e-mail existe', async () => {
 });
 
 test('6. dashboard: empresas, participantes, faltas e movimento por dia', async () => {
-  await t.api('put', '/staff/event-days', staff).send({ days: [{ day: '2026-10-20', label: 'Dia 1' }, { day: '2026-10-21', label: 'Dia 2' }] });
+  await t.api('put', '/staff/event-days', staff).send({
+    days: [
+      { day: '2026-10-20', label: 'Dia 1' },
+      { day: '2026-10-21', label: 'Dia 2' },
+    ],
+  });
   const res = await t.api('get', '/staff/dashboard', staff);
   assert.equal(res.status, 200);
   const d = res.body;
@@ -196,7 +219,9 @@ test('staff cria outro funcionário e empresa já aprovada com login', async () 
   await t.login('staff2@test.dev', 'outrastaff1');
   const co = await t.api('post', '/staff/companies', staff).send({ name: 'Patrocinadora', tier: 'master', location: 'Estande 1' });
   assert.equal(co.status, 201);
-  const login = await t.api('post', `/staff/companies/${co.body.company.id}/accounts`, staff).send({ email: 'rh@patro.dev', password: 'patro12345' });
+  const login = await t
+    .api('post', `/staff/companies/${co.body.company.id}/accounts`, staff)
+    .send({ email: 'rh@patro.dev', password: 'patro12345' });
   assert.equal(login.status, 201);
   const tok = await t.login('rh@patro.dev', 'patro12345');
   assert.equal((await t.api('get', '/company/profile', tok)).body.company.name, 'Patrocinadora');

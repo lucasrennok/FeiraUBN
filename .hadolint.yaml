@@ -1,0 +1,6 @@
+# hadolint: boas práticas do Dockerfile (api/Dockerfile).
+ignored:
+  # Fixar versão exata de python3/make/g++ não faz sentido: são só ferramentas
+  # de build, removidas na mesma camada (apt-get purge) depois de compilar o sqlite3.
+  - DL3008
+failure-threshold: info

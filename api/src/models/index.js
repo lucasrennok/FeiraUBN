@@ -275,7 +275,12 @@ function defineModels(sequelize) {
   Participant.hasOne(Account, { foreignKey: 'participantId' });
   Account.belongsTo(Company, { foreignKey: { name: 'companyId', allowNull: true }, onDelete: 'SET NULL' });
   Company.hasMany(Account, { foreignKey: 'companyId' });
-  Company.belongsTo(Account, { as: 'reviewedBy', foreignKey: { name: 'reviewedById', allowNull: true }, onDelete: 'SET NULL', constraints: false });
+  Company.belongsTo(Account, {
+    as: 'reviewedBy',
+    foreignKey: { name: 'reviewedById', allowNull: true },
+    onDelete: 'SET NULL',
+    constraints: false,
+  });
 
   Session.belongsTo(Account, { foreignKey: { name: 'accountId', allowNull: false }, onDelete: 'CASCADE' });
   QrCode.belongsTo(Participant, { foreignKey: { name: 'participantId', allowNull: false }, onDelete: 'CASCADE' });
@@ -312,8 +317,22 @@ function defineModels(sequelize) {
   ExportLog.belongsTo(Company, { foreignKey: { name: 'companyId', allowNull: true }, onDelete: 'SET NULL' });
 
   return {
-    Participant, Company, Account, Session, QrCode, EventDay, Checkin, Interest,
-    Setting, TermsAcceptance, StandNote, Mission, MissionRedemption, Raffle, RaffleWinner, ExportLog,
+    Participant,
+    Company,
+    Account,
+    Session,
+    QrCode,
+    EventDay,
+    Checkin,
+    Interest,
+    Setting,
+    TermsAcceptance,
+    StandNote,
+    Mission,
+    MissionRedemption,
+    Raffle,
+    RaffleWinner,
+    ExportLog,
   };
 }
 

@@ -41,9 +41,12 @@ function createMailer(mailConfig = {}) {
       sent.push({ ...message, raw: info.message });
     } else if (mode === 'outbox') {
       const dir = mailConfig.outboxDir || './mail-outbox';
+      // Pasta vem da configuração (MAIL_OUTBOX_DIR), não de entrada do usuário.
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       await fs.mkdir(dir, { recursive: true });
       const safeTo = String(message.to).replace(/[^a-z0-9@._-]/gi, '_');
       const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-${safeTo}.eml`);
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- nome saneado acima
       await fs.writeFile(file, info.message);
       console.log(`e-mail (dev): ${message.subject} → ${message.to} salvo em ${file}`);
     }
@@ -54,7 +57,7 @@ function createMailer(mailConfig = {}) {
   function background(task, label = 'e-mail') {
     const p = Promise.resolve()
       .then(task)
-      .catch((err) => console.error(`${label}: falha no envio`, err.message))
+      .catch((err) => console.error('%s: falha no envio:', label, err.message))
       .finally(() => pending.delete(p));
     pending.add(p);
     return p;

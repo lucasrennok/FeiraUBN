@@ -137,7 +137,13 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter, qr
           );
         }
         const created = await Account.create(
-          { role: 'participant', email: body.email, name: participant.name, passwordHash: hashPassword(body.password), participantId: participant.id },
+          {
+            role: 'participant',
+            email: body.email,
+            name: participant.name,
+            passwordHash: hashPassword(body.password),
+            participantId: participant.id,
+          },
           { transaction }
         );
         await recordTerms(models, created, 'register', transaction);
@@ -183,8 +189,12 @@ function createAuthRouter({ models, sequelize, config, sessions, qr, limiter, qr
         );
         const owner = await Account.create(
           {
-            role: 'company', companyRole: 'owner', email: body.email, name: body.contactName,
-            passwordHash: hashPassword(body.password), companyId: company.id,
+            role: 'company',
+            companyRole: 'owner',
+            email: body.email,
+            name: body.contactName,
+            passwordHash: hashPassword(body.password),
+            companyId: company.id,
           },
           { transaction }
         );

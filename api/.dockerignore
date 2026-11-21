@@ -1,4 +1,15 @@
 node_modules
-.env
 *.sqlite*
-test
+.env
+.env.*
+test/
+scripts/dast/
+coverage/
+reports/
+lcov.info
+mail-outbox/
+.stryker-tmp/
+eslint.config.js
+stryker.config.js
+openapi.yaml
+.schemathesis/

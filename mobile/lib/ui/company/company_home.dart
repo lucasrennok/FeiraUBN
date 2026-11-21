@@ -340,7 +340,8 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
           title: const Text('Exportar interessados'),
           subtitle: const Text('CSV ou Excel protegido por senha'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => runProtectedExport(context, title: 'Exportar interessados', fetch: session.api.exportCompanyInterests),
+          onTap: () =>
+              runProtectedExport(context, title: 'Exportar interessados', fetch: session.api.exportCompanyInterests),
         ),
       ),
       if (c.mailingAccess)
@@ -351,7 +352,8 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
             subtitle: const Text('Liberado pela organização. Todos os participantes que aceitaram o termo: '
                 'nome, etnia, curso, e-mail, CPF e telefone. CSV ou Excel com senha.'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => runProtectedExport(context, title: 'Exportar mailing do evento', fetch: session.api.exportCompanyMailing),
+            onTap: () => runProtectedExport(context,
+                title: 'Exportar mailing do evento', fetch: session.api.exportCompanyMailing),
           ),
         ),
       const SizedBox(height: 16),
@@ -362,9 +364,13 @@ class _CompanyProfileTabState extends State<_CompanyProfileTab> {
         decoration: const InputDecoration(labelText: 'Descrição na vitrine', alignLabelWithHint: true),
       ),
       const SizedBox(height: 12),
-      TextField(controller: _website, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Site')),
+      TextField(
+          controller: _website, keyboardType: TextInputType.url, decoration: const InputDecoration(labelText: 'Site')),
       const SizedBox(height: 12),
-      TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefone')),
+      TextField(
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(labelText: 'Telefone')),
       const SizedBox(height: 16),
       BusyButton(label: 'Salvar', onPressed: _save),
       const SizedBox(height: 24),

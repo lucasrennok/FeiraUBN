@@ -56,9 +56,13 @@ async function createApp(overrides = {}, deps = {}) {
   const exportsSvc = exportService({ models, config });
   const eventMap = eventMapService({ models });
   const mailer = deps.mailer || createMailer(config.mail);
-  if (config.isProd && !mailer.enabled) console.warn('e-mail: SMTP não configurado; o QR Code não será enviado por e-mail (veja SMTP_URL no DEPLOY.md)');
+  if (config.isProd && !mailer.enabled)
+    console.warn('e-mail: SMTP não configurado; o QR Code não será enviado por e-mail (veja SMTP_URL no DEPLOY.md)');
   const qrDelivery = qrDeliveryService({ models, qr, mailer });
 
+  // Sem CSRF token de propósito: a API não usa cookies, só o cabeçalho
+  // Authorization: Bearer (que o navegador não envia sozinho para outro site).
+  // nosemgrep: javascript.express.security.audit.express-check-csurf-middleware-usage
   const app = express();
   if (config.trustProxy) app.set('trust proxy', Number(config.trustProxy) || config.trustProxy);
   app.disable('x-powered-by');
@@ -80,17 +84,42 @@ async function createApp(overrides = {}, deps = {}) {
   app.use(express.json({ limit: '100kb' }));
 
   const limiterOpts = { standardHeaders: 'draft-7', legacyHeaders: false, skip: () => config.disableRateLimit === true };
-  const authLimiter = rateLimit({ ...limiterOpts, windowMs: 15 * 60_000, limit: 20, message: { error: 'too_many_requests', message: 'Muitas tentativas. Aguarde alguns minutos.' } });
+  const authLimiter = rateLimit({
+    ...limiterOpts,
+    windowMs: 15 * 60_000,
+    limit: 20,
+    message: { error: 'too_many_requests', message: 'Muitas tentativas. Aguarde alguns minutos.' },
+  });
   // Leitores de QR na portaria fazem muitas leituras seguidas: limite alto.
   const scanLimiter = rateLimit({ ...limiterOpts, windowMs: 60_000, limit: 240, message: { error: 'too_many_requests' } });
 
   // Exportações geram arquivos inteiros com dados pessoais: limite baixo.
-  const exportLimiter = rateLimit({ ...limiterOpts, windowMs: 10 * 60_000, limit: 20, message: { error: 'too_many_requests', message: 'Muitas exportações seguidas. Aguarde alguns minutos.' } });
+  const exportLimiter = rateLimit({
+    ...limiterOpts,
+    windowMs: 10 * 60_000,
+    limit: 20,
+    message: { error: 'too_many_requests', message: 'Muitas exportações seguidas. Aguarde alguns minutos.' },
+  });
 
   const ctx = {
-    models, sequelize, config, sessions, qr, scans, dashboard, roster, missions, missionView, raffles, exportsSvc, eventMap,
-    mailer, qrDelivery,
-    limiter: authLimiter, scanLimiter, exportLimiter,
+    models,
+    sequelize,
+    config,
+    sessions,
+    qr,
+    scans,
+    dashboard,
+    roster,
+    missions,
+    missionView,
+    raffles,
+    exportsSvc,
+    eventMap,
+    mailer,
+    qrDelivery,
+    limiter: authLimiter,
+    scanLimiter,
+    exportLimiter,
   };
 
   app.get('/health', async (req, res) => {

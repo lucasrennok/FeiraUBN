@@ -67,7 +67,11 @@ function createCompaniesRouter({ models }) {
     asyncHandler(async (req, res) => {
       // Filtro em memória: são dezenas de empresas, e assim a busca ignora
       // acento e maiúsculas igual em SQLite e PostgreSQL.
-      const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+      const norm = (s) =>
+        String(s || '')
+          .normalize('NFD')
+          .replace(/[̀-ͯ]/g, '')
+          .toLowerCase();
       const q = norm(String(req.query.q || '').trim());
       const rows = await Company.findAll({ where: { status: 'approved' }, order: [['name', 'ASC']] });
       const filtered = q ? rows.filter((c) => norm(`${c.name} ${c.description}`).includes(q)) : rows;
@@ -121,7 +125,12 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter, raffles
       res.status(out.status).json({
         result: out.body.result,
         participant: out.body.participant,
-        interest: { id: out.body.interest.id, capturedAt: out.body.interest.capturedAt, note: out.body.interest.note, rating: out.body.interest.rating },
+        interest: {
+          id: out.body.interest.id,
+          capturedAt: out.body.interest.capturedAt,
+          note: out.body.interest.note,
+          rating: out.body.interest.rating,
+        },
       });
     })
   );
@@ -198,8 +207,10 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter, raffles
     requireCompanyOwner,
     asyncHandler(async (req, res) => {
       const body = parse(memberSchema, req.body);
-      if (await Account.findOne({ where: { email: body.email } })) throw new HttpError(409, 'email_in_use', 'Já existe uma conta com este e-mail');
-      if (await Account.findOne({ where: { username: body.username } })) throw new HttpError(409, 'username_in_use', 'Este usuário já está em uso');
+      if (await Account.findOne({ where: { email: body.email } }))
+        throw new HttpError(409, 'email_in_use', 'Já existe uma conta com este e-mail');
+      if (await Account.findOne({ where: { username: body.username } }))
+        throw new HttpError(409, 'username_in_use', 'Este usuário já está em uso');
       const m = await Account.create({
         role: 'company',
         companyRole: 'member',
@@ -257,7 +268,13 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter, raffles
     '/raffles',
     asyncHandler(async (req, res) => {
       const body = parse(raffleSchema, req.body);
-      const raffle = await raffles.draw({ company: req.account.Company, title: body.title, prize: body.prize, count: body.count, by: req.account });
+      const raffle = await raffles.draw({
+        company: req.account.Company,
+        title: body.title,
+        prize: body.prize,
+        count: body.count,
+        by: req.account,
+      });
       res.status(201).json({ raffle, ...(await raffles.summary(req.account.companyId)) });
     })
   );
@@ -269,12 +286,22 @@ function createCompanyAreaRouter({ models, sessions, scans, scanLimiter, raffles
     asyncHandler(async (req, res) => {
       const body = parse(exportSchema, req.body);
       if (body.dataset === 'participants' && !req.account.Company.mailingAccess) {
-        throw new HttpError(403, 'mailing_not_allowed', 'Sua empresa não tem permissão para exportar o mailing do evento. Fale com a organização.');
+        throw new HttpError(
+          403,
+          'mailing_not_allowed',
+          'Sua empresa não tem permissão para exportar o mailing do evento. Fale com a organização.'
+        );
       }
       const kind = body.dataset === 'participants' ? 'company-mailing' : 'company-interests';
       const out = await exportsSvc.run({ kind, format: body.format, account: req.account, companyId: req.account.companyId });
       res.set('Cache-Control', 'no-store');
-      res.json({ fileName: out.fileName, mimeType: out.mimeType, rows: out.rows, password: out.password, data: out.buffer.toString('base64') });
+      res.json({
+        fileName: out.fileName,
+        mimeType: out.mimeType,
+        rows: out.rows,
+        password: out.password,
+        data: out.buffer.toString('base64'),
+      });
     })
   );
 

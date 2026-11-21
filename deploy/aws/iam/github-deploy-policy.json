@@ -25,10 +25,7 @@
       "Sid": "RunDeployCommandOnApiInstance",
       "Effect": "Allow",
       "Action": "ssm:SendCommand",
-      "Resource": [
-        "arn:aws:ec2:sa-east-1:SEU_ACCOUNT_ID:instance/SEU_INSTANCE_ID",
-        "arn:aws:ssm:sa-east-1::document/AWS-RunShellScript"
-      ]
+      "Resource": ["arn:aws:ec2:sa-east-1:SEU_ACCOUNT_ID:instance/SEU_INSTANCE_ID", "arn:aws:ssm:sa-east-1::document/AWS-RunShellScript"]
     },
     {
       "Sid": "ReadDeployResult",

@@ -223,8 +223,7 @@ class _ResultCard extends StatelessWidget {
               Text(p.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
               if (p.subtitle.isNotEmpty) Text(p.subtitle),
             ],
-            if (result?.outsideEventDays == true)
-              const Text('Atenção: hoje não está cadastrado como dia do evento.'),
+            if (result?.outsideEventDays == true) const Text('Atenção: hoje não está cadastrado como dia do evento.'),
             if (extra != null) extra!,
           ]),
         ),

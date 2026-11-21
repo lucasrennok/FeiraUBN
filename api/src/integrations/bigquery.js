@@ -23,7 +23,6 @@ function rosterQuery(table) {
 async function readBigQueryRoster({ projectId, rosterTable }) {
   let BigQuery;
   try {
-    // eslint-disable-next-line global-require
     ({ BigQuery } = require('@google-cloud/bigquery'));
   } catch (_err) {
     throw new Error('pacote @google-cloud/bigquery não instalado (npm install @google-cloud/bigquery)');

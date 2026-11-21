@@ -99,12 +99,17 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mapa do evento'),
-        actions: [IconButton(tooltip: 'Imagem da planta', onPressed: _editImage, icon: const Icon(Icons.image_outlined))],
+        actions: [
+          IconButton(tooltip: 'Imagem da planta', onPressed: _editImage, icon: const Icon(Icons.image_outlined))
+        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : d == null
-              ? EmptyState(icon: Icons.cloud_off, text: 'Não foi possível carregar o mapa', action: OutlinedButton(onPressed: _load, child: const Text('Tentar de novo')))
+              ? EmptyState(
+                  icon: Icons.cloud_off,
+                  text: 'Não foi possível carregar o mapa',
+                  action: OutlinedButton(onPressed: _load, child: const Text('Tentar de novo')))
               : ListView(padding: const EdgeInsets.all(12), children: [
                   Text(
                     _selected == null
@@ -127,10 +132,14 @@ class _MapEditorScreenState extends State<MapEditorScreen> {
                       selected: s.company.id == _selected,
                       leading: Icon(s.company.onMap ? Icons.location_on : Icons.location_off_outlined),
                       title: Text(s.company.name),
-                      subtitle: Text(s.company.onMap ? (s.company.location ?? 'Posicionado') : 'Ainda não está no mapa'),
+                      subtitle:
+                          Text(s.company.onMap ? (s.company.location ?? 'Posicionado') : 'Ainda não está no mapa'),
                       onTap: () => setState(() => _selected = s.company.id),
                       trailing: s.company.onMap
-                          ? IconButton(tooltip: 'Tirar do mapa', icon: const Icon(Icons.clear), onPressed: () => _remove(s.company.id))
+                          ? IconButton(
+                              tooltip: 'Tirar do mapa',
+                              icon: const Icon(Icons.clear),
+                              onPressed: () => _remove(s.company.id))
                           : null,
                     ),
                 ]),

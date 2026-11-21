@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -7,7 +9,8 @@ import 'widgets.dart';
 
 /// Salva/compartilha um arquivo gerado no app. No celular abre o menu do
 /// sistema (salvar em Arquivos, Drive, WhatsApp...); no navegador, baixa.
-Future<void> saveFile(BuildContext context, {required List<int> bytes, required String fileName, required String mimeType}) async {
+Future<void> saveFile(BuildContext context,
+    {required List<int> bytes, required String fileName, required String mimeType}) async {
   try {
     await SharePlus.instance.share(ShareParams(
       files: [XFile.fromData(Uint8List.fromList(bytes), name: fileName, mimeType: mimeType)],
@@ -55,11 +58,13 @@ Future<void> runProtectedExport(
   );
   if (format == null || !context.mounted) return;
 
-  showDialog<void>(
+  // Indicador de progresso: fica aberto enquanto a API gera o arquivo e é
+  // fechado logo abaixo (por isso não espera o diálogo terminar).
+  unawaited(showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => const Center(child: CircularProgressIndicator()),
-  );
+  ));
   ExportFile file;
   try {
     file = await fetch(format);
@@ -107,7 +112,8 @@ class _PasswordDialog extends StatelessWidget {
             ),
             child: SelectableText(
               file.password,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 1),
+              style:
+                  const TextStyle(fontFamily: 'monospace', fontSize: 20, fontWeight: FontWeight.bold, letterSpacing: 1),
             ),
           ),
           const SizedBox(height: 12),
@@ -118,7 +124,8 @@ class _PasswordDialog extends StatelessWidget {
           ),
           if (isZip) ...[
             const SizedBox(height: 8),
-            const Text('O .zip usa AES-256: o descompactador nativo do Windows não abre; use 7-Zip, WinRAR, PeaZip ou Keka.'),
+            const Text(
+                'O .zip usa AES-256: o descompactador nativo do Windows não abre; use 7-Zip, WinRAR, PeaZip ou Keka.'),
           ],
         ]),
       ),

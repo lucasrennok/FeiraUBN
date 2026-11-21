@@ -1,0 +1,21 @@
+# gitleaks: procura segredos (tokens, chaves, senhas) no código e no
+# histórico do git. Usa as regras padrão e libera só valores de mentira.
+title = "Feira UBN"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Valores fictícios de teste, exemplos de configuração e documentação"
+paths = [
+  '''api/test/''',
+  '''api/scripts/seed-dev\.js''',
+  '''api/scripts/dast/''',
+  '''(^|/)\.env\.example$''',
+  '''env\.production\.example$''',
+  '''(^|/)(README|DEPLOY)\.md$''',
+  '''(^|/)package-lock\.json$''',
+  '''pubspec\.lock$''',
+]
+# Segredos padrão de desenvolvimento (a API recusa subir em produção com eles).
+regexes = ['''dev-only-[a-z-]+-troque-em-producao-0+''']

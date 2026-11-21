@@ -125,6 +125,7 @@ class ApiClient {
 
   // ── Participante ─────────────────────────────────────────────────────────
   Future<String> myQr() async => (await _send('GET', '/me/qr'))['qr'] as String;
+
   /// Gera um QR novo (o anterior, inclusive o do e-mail do cadastro, para de valer).
   Future<String> rotateQr() async => (await _send('POST', '/me/qr/rotate'))['qr'] as String;
 
@@ -172,7 +173,8 @@ class ApiClient {
     final j = await _send('GET', '/event/map');
     return EventMapData(
       imageUrl: j['imageUrl'] as String?,
-      stands: (j['stands'] as List).map((c) => StandInfo(company: Company.fromJson(c as Map<String, dynamic>))).toList(),
+      stands:
+          (j['stands'] as List).map((c) => StandInfo(company: Company.fromJson(c as Map<String, dynamic>))).toList(),
     );
   }
 

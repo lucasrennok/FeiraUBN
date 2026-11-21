@@ -160,7 +160,8 @@ class _RequestsTabState extends State<_RequestsTab> {
   }
 
   Future<void> _create() async {
-    final created = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const StaffCompanyFormScreen()));
+    final created =
+        await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const StaffCompanyFormScreen()));
     // Empresa cadastrada pelo staff já entra aprovada: mostra a lista de aprovadas.
     if (created == true && mounted) {
       setState(() {

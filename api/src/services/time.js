@@ -4,10 +4,7 @@ const formatters = new Map();
 
 function dayOf(date, timeZone = 'America/Sao_Paulo') {
   if (!formatters.has(timeZone)) {
-    formatters.set(
-      timeZone,
-      new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-    );
+    formatters.set(timeZone, new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }));
   }
   return formatters.get(timeZone).format(date instanceof Date ? date : new Date(date));
 }

@@ -70,7 +70,8 @@ class _QrCapturePageState extends State<QrCapturePage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: OutlinedButton.icon(onPressed: _manual, icon: const Icon(Icons.keyboard), label: const Text('Digitar código')),
+          child: OutlinedButton.icon(
+              onPressed: _manual, icon: const Icon(Icons.keyboard), label: const Text('Digitar código')),
         ),
       ]),
     );

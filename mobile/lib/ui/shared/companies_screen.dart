@@ -26,7 +26,8 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
         final q = _query.toLowerCase();
         final list = all.where((c) {
           final okTier = _tier.isEmpty || c.tier == _tier;
-          final okText = q.isEmpty || c.name.toLowerCase().contains(q) || (c.description ?? '').toLowerCase().contains(q);
+          final okText =
+              q.isEmpty || c.name.toLowerCase().contains(q) || (c.description ?? '').toLowerCase().contains(q);
           return okTier && okText;
         }).toList();
         return RefreshIndicator(
@@ -43,7 +44,12 @@ class _CompaniesScreenState extends State<CompaniesScreen> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(children: [
-                for (final t in const [('', 'Todas'), ('master', 'Master'), ('jornada', 'Jornada'), ('encontro', 'Encontro')])
+                for (final t in const [
+                  ('', 'Todas'),
+                  ('master', 'Master'),
+                  ('jornada', 'Jornada'),
+                  ('encontro', 'Encontro')
+                ])
                   Padding(
                     padding: const EdgeInsets.all(4),
                     child: ChoiceChip(
@@ -133,10 +139,16 @@ class CompanyDetailScreen extends StatelessWidget {
         ]),
         if (company.location != null) ...[
           const SizedBox(height: 16),
-          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.place_outlined), title: Text(company.location!)),
+          ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.place_outlined),
+              title: Text(company.location!)),
         ],
         const SizedBox(height: 8),
-        Text(company.description?.isNotEmpty == true ? company.description! : 'A empresa ainda não escreveu uma descrição.',
+        Text(
+            company.description?.isNotEmpty == true
+                ? company.description!
+                : 'A empresa ainda não escreveu uma descrição.',
             style: theme.textTheme.bodyLarge),
         if (company.website != null) ...[
           const SizedBox(height: 16),

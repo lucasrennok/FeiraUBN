@@ -66,12 +66,23 @@ function raffleService({ models, sequelize }) {
       }
       const chosen = pickRandom(eligible, requested);
       const row = await Raffle.create(
-        { companyId: company.id, title, prize: prize || null, requested, eligibleCount: eligible.length, drawnAt: new Date(), drawnById: by ? by.id : null },
+        {
+          companyId: company.id,
+          title,
+          prize: prize || null,
+          requested,
+          eligibleCount: eligible.length,
+          drawnAt: new Date(),
+          drawnById: by ? by.id : null,
+        },
         { transaction }
       );
       // O índice único (company_id, participant_id) garante, no próprio banco,
       // que ninguém é premiado duas vezes pela mesma empresa.
-      await RaffleWinner.bulkCreate(chosen.map((participantId) => ({ raffleId: row.id, companyId: company.id, participantId })), { transaction });
+      await RaffleWinner.bulkCreate(
+        chosen.map((participantId) => ({ raffleId: row.id, companyId: company.id, participantId })),
+        { transaction }
+      );
       return { raffle: row, winnerIds: chosen };
     });
     const people = await Participant.findAll({ where: { id: winnerIds } });
@@ -83,8 +94,14 @@ function raffleService({ models, sequelize }) {
   async function history(companyId) {
     const raffles = await Raffle.findAll({
       where: { companyId },
-      include: [{ model: RaffleWinner, include: [Participant] }, { model: Account, as: 'drawnBy', attributes: ['name', 'email'] }],
-      order: [['drawnAt', 'DESC'], ['id', 'DESC']],
+      include: [
+        { model: RaffleWinner, include: [Participant] },
+        { model: Account, as: 'drawnBy', attributes: ['name', 'email'] },
+      ],
+      order: [
+        ['drawnAt', 'DESC'],
+        ['id', 'DESC'],
+      ],
     });
     return raffles.map((r) => raffleView(r, r.RaffleWinners.map((w) => w.Participant).filter(Boolean)));
   }

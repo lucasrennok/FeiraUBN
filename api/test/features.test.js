@@ -22,7 +22,12 @@ async function approvedCompany(name) {
   seq += 1;
   const email = `dono${seq}${Date.now()}@empresa.dev`;
   const reg = await t.api('post', '/auth/register/company').send({
-    companyName: name, cnpj: '11.222.333/0001-81', contactName: 'Dona', email, password: 'empresa123', acceptTerms: true,
+    companyName: name,
+    cnpj: '11.222.333/0001-81',
+    contactName: 'Dona',
+    email,
+    password: 'empresa123',
+    acceptTerms: true,
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const id = reg.body.account.company.id;
@@ -52,10 +57,17 @@ test('termo: obrigatório no cadastro e pedido no primeiro login', async () => {
   const version = terms.body.terms.version;
 
   // Cadastro sem aceitar o termo é recusado (participante e empresa).
-  const noP = await t.api('post', '/auth/register/participant').send({ name: 'Sem Termo', email: 'semtermo@test.dev', password: 'senha12345' });
+  const noP = await t
+    .api('post', '/auth/register/participant')
+    .send({ name: 'Sem Termo', email: 'semtermo@test.dev', password: 'senha12345' });
   assert.equal(noP.status, 400);
   const noC = await t.api('post', '/auth/register/company').send({
-    companyName: 'Sem Termo', cnpj: '11222333000181', contactName: 'X Y', email: 'semtermo@empresa.dev', password: 'empresa123', acceptTerms: false,
+    companyName: 'Sem Termo',
+    cnpj: '11222333000181',
+    contactName: 'X Y',
+    email: 'semtermo@empresa.dev',
+    password: 'empresa123',
+    acceptTerms: false,
   });
   assert.equal(noC.status, 400);
 
@@ -94,7 +106,14 @@ test('termo: obrigatório no cadastro e pedido no primeiro login', async () => {
 
 test('funcionários: a conta principal cadastra, eles usam a área da empresa', async () => {
   const co = await approvedCompany('Equipe SA');
-  const member = { name: 'Carlos Recrutador', jobTitle: 'Analista de RH', email: 'carlos@equipe.dev', username: 'carlos.rh', password: 'carlos12345', acceptTerms: true };
+  const member = {
+    name: 'Carlos Recrutador',
+    jobTitle: 'Analista de RH',
+    email: 'carlos@equipe.dev',
+    username: 'carlos.rh',
+    password: 'carlos12345',
+    acceptTerms: true,
+  };
 
   // Sem a declaração do termo não cadastra.
   const noTerms = await t.api('post', '/company/members', co.token).send({ ...member, acceptTerms: undefined });
@@ -138,7 +157,10 @@ test('funcionários: a conta principal cadastra, eles usam a área da empresa', 
 
   // Reativar e trocar a senha.
   await t.api('patch', `/company/members/${created.body.member.id}`, co.token).send({ status: 'active' });
-  assert.equal((await t.api('post', `/company/members/${created.body.member.id}/password`, co.token).send({ password: 'novasenha123' })).status, 204);
+  assert.equal(
+    (await t.api('post', `/company/members/${created.body.member.id}/password`, co.token).send({ password: 'novasenha123' })).status,
+    204
+  );
   await t.login('carlos.rh', 'novasenha123');
 });
 
@@ -183,7 +205,10 @@ test('mapa: estandes com posição, visita confirmada e anotações pessoais', a
   assert.equal(theirs.note, null);
 
   // Empresa e staff veem a planta.
-  assert.equal((await t.api('get', '/event/map', co.token)).body.stands.some((s) => s.id === co.id), true);
+  assert.equal(
+    (await t.api('get', '/event/map', co.token)).body.stands.some((s) => s.id === co.id),
+    true
+  );
 });
 
 // ── 2. Missões (gamificação) ───────────────────────────────────────────────
@@ -195,7 +220,9 @@ test('missões: staff cadastra, progresso pelos QR lidos, prêmio entregue uma v
   const bad = await t.api('post', '/staff/missions', staff).send({ title: 'Sem estandes', type: 'specific_stands', companyIds: [] });
   assert.equal(bad.status, 400);
 
-  const general = await t.api('post', '/staff/missions', staff).send({ title: 'Explorador', type: 'stands_visited', target: 2, reward: 'Caneca UBN' });
+  const general = await t
+    .api('post', '/staff/missions', staff)
+    .send({ title: 'Explorador', type: 'stands_visited', target: 2, reward: 'Caneca UBN' });
   assert.equal(general.status, 201, JSON.stringify(general.body));
   const specific = await t.api('post', '/staff/missions', staff).send({ title: 'Rota A', type: 'specific_stands', companyIds: [a.id] });
   assert.equal(specific.body.mission.target, 1);
@@ -292,7 +319,10 @@ test('sorteios: entre os interessados, sem premiar a mesma pessoa duas vezes', a
   const other = await approvedCompany('Outro Sorteio');
   await scan(other, people[0]);
   const o = await t.api('post', '/company/raffles', other.token).send({ title: 'Kit', count: 3 });
-  assert.deepEqual(o.body.raffle.winners.map((w) => w.id), [people[0].account.participant.id]);
+  assert.deepEqual(
+    o.body.raffle.winners.map((w) => w.id),
+    [people[0].account.participant.id]
+  );
 });
 
 test('sorteio: escolha uniforme e sem repetição', () => {
@@ -313,7 +343,11 @@ test('senha de exportação: forte, aleatória e com todos os tipos de caractere
   for (let i = 0; i < 300; i += 1) {
     const pw = generateExportPassword();
     assert.equal(pw.length, 16);
-    for (const set of Object.values(PW_SETS)) assert.ok([...pw].some((ch) => set.includes(ch)), `${pw} sem ${set}`);
+    for (const set of Object.values(PW_SETS))
+      assert.ok(
+        [...pw].some((ch) => set.includes(ch)),
+        `${pw} sem ${set}`
+      );
     seen.add(pw);
   }
   assert.equal(seen.size, 300);
@@ -374,8 +408,12 @@ test('PATCH do perfil só altera os campos enviados', async () => {
 
 test('staff cadastra empresa já aprovada, com login da conta principal', async () => {
   const r = await t.api('post', '/staff/companies', staff).send({
-    name: 'Patrocinadora Direta', cnpj: '45.997.418/0001-53', description: 'Cadastrada pela organização', tier: 'master',
-    contactName: 'Paula Direta', account: { email: 'paula@direta.dev', password: 'direta12345', name: 'Paula Direta' },
+    name: 'Patrocinadora Direta',
+    cnpj: '45.997.418/0001-53',
+    description: 'Cadastrada pela organização',
+    tier: 'master',
+    contactName: 'Paula Direta',
+    account: { email: 'paula@direta.dev', password: 'direta12345', name: 'Paula Direta' },
   });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.company.status, 'approved');
@@ -396,7 +434,9 @@ test('staff cadastra empresa já aprovada, com login da conta principal', async 
   // CNPJ e e-mail repetidos são recusados, sem criar nada pela metade.
   const dup = await t.api('post', '/staff/companies', staff).send({ name: 'Outra', cnpj: '45997418000153' });
   assert.equal(dup.body.error, 'cnpj_in_use');
-  const dupMail = await t.api('post', '/staff/companies', staff).send({ name: 'Mais uma', account: { email: 'paula@direta.dev', password: 'x12345678' } });
+  const dupMail = await t
+    .api('post', '/staff/companies', staff)
+    .send({ name: 'Mais uma', account: { email: 'paula@direta.dev', password: 'x12345678' } });
   assert.equal(dupMail.body.error, 'email_in_use');
   // Só staff cadastra por aqui.
   assert.equal((await t.api('post', '/staff/companies', tok).send({ name: 'Intrusa' })).status, 403);
@@ -419,8 +459,14 @@ test('exportação da empresa traz ID do participante, nome, e-mail e horário d
 
 test('cadastro exige nome, etnia, curso, e-mail, CPF e telefone; CPF fica cifrado', async () => {
   const base = {
-    name: 'Cadastro Completo', email: 'completo@test.dev', password: 'senha12345', acceptTerms: true,
-    ethnicity: 'indigena', course: 'Medicina', phone: '(19) 97777-0000', cpf: t.randomCpf(),
+    name: 'Cadastro Completo',
+    email: 'completo@test.dev',
+    password: 'senha12345',
+    acceptTerms: true,
+    ethnicity: 'indigena',
+    course: 'Medicina',
+    phone: '(19) 97777-0000',
+    cpf: t.randomCpf(),
   };
   for (const missing of ['ethnicity', 'course', 'phone', 'cpf']) {
     const { [missing]: _drop, ...body } = base;

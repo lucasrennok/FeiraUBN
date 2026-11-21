@@ -5,7 +5,7 @@
   "license": "MIT",
   "main": "src/server.js",
   "engines": {
-    "node": ">=20.12"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
@@ -13,7 +13,12 @@
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
     "create-staff": "node --env-file-if-exists=.env scripts/create-staff.js",
     "seed:dev": "node --env-file-if-exists=.env scripts/seed-dev.js",
-    "test": "node --test --test-concurrency=1"
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "test": "node --test --test-concurrency=1",
+    "test:coverage": "node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=85 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info",
+    "test:mutation": "stryker run",
+    "openapi:check": "node scripts/check-openapi.js"
   },
   "dependencies": {
     "@zip.js/zip.js": "^2.24.0",
@@ -27,15 +32,31 @@
     "pg-hstore": "^2.3.4",
     "qrcode": "^1.5.4",
     "sequelize": "^6.37.5",
-    "sqlite3": "^5.1.7",
+    "sqlite3": "^6.0.1",
     "umzug": "^3.8.2",
     "xlsx-populate": "^1.21.0",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
-    "@google-cloud/bigquery": "^7.9.1"
+    "@google-cloud/bigquery": "^9.6.1"
   },
   "devDependencies": {
-    "supertest": "^7.0.0"
+    "@eslint/js": "^9.39.5",
+    "@stryker-mutator/core": "^9.6.1",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-n": "^18.5.0",
+    "eslint-plugin-security": "^4.2.1",
+    "fast-check": "^4.10.3",
+    "globals": "^17.14.0",
+    "supertest": "^7.0.0",
+    "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "uuid": "^11.1.1",
+    "qs": "^6.16.1",
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.9"
+    }
   }
 }

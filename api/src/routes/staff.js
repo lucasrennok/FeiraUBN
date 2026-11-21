@@ -29,7 +29,22 @@ const httpsUrl = z
   .nullable()
   .transform((v) => (v ? v : null));
 
-function createStaffRouter({ models, sequelize, sessions, scans, dashboard, roster, scanLimiter, qr, missions, missionView, eventMap, exportsSvc, exportLimiter }) {
+function createStaffRouter({
+  models,
+  config,
+  sequelize,
+  sessions,
+  scans,
+  dashboard,
+  roster,
+  scanLimiter,
+  qr,
+  missions,
+  missionView,
+  eventMap,
+  exportsSvc,
+  exportLimiter,
+}) {
   const router = express.Router();
   const { Company, Account, Participant, EventDay, Interest, Mission } = models;
   router.use(requireAuth(sessions, 'staff'));
@@ -51,7 +66,10 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     await sequelize.transaction(async (transaction) => {
       await company.update(
         {
-          status, reviewNote: note || null, reviewedAt: new Date(), reviewedById: req.account.id,
+          status,
+          reviewNote: note || null,
+          reviewedAt: new Date(),
+          reviewedById: req.account.id,
           // Empresa recusada perde a permissão de mailing.
           ...(status === 'rejected' ? { mailingAccess: false } : {}),
         },
@@ -101,7 +119,11 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     tier: z.enum(['master', 'jornada', 'encontro']).optional().nullable(),
     // Token do estande no fair-monitor: liga as leituras desta empresa às
     // visitas de lá. Está na planilha estandes-tokens.csv do fair-monitor.
-    fairMonitorToken: z.string().regex(/^[a-f0-9]{16,64}$/i).optional().nullable(),
+    fairMonitorToken: z
+      .string()
+      .regex(/^[a-f0-9]{16,64}$/i)
+      .optional()
+      .nullable(),
     // Posição do estande no mapa (fração da imagem, de 0 a 1).
     mapX: z.number().min(0).max(1).optional().nullable(),
     mapY: z.number().min(0).max(1).optional().nullable(),
@@ -145,8 +167,13 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
         if (account) {
           const a = await Account.create(
             {
-              role: 'company', companyRole: 'owner', email: account.email, name: account.name || data.contactName || null,
-              passwordHash: hashPassword(account.password), companyId: company.id, status: 'active',
+              role: 'company',
+              companyRole: 'owner',
+              email: account.email,
+              name: account.name || data.contactName || null,
+              passwordHash: hashPassword(account.password),
+              companyId: company.id,
+              status: 'active',
             },
             { transaction }
           );
@@ -199,7 +226,12 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
       if (!company) throw new HttpError(404, 'not_found', 'Empresa não encontrada');
       if (await Account.findOne({ where: { email: body.email } })) throw new HttpError(409, 'email_in_use', 'E-mail já usado');
       const a = await Account.create({
-        role: 'company', companyRole: 'owner', email: body.email, name: body.name, passwordHash: hashPassword(body.password), companyId: company.id,
+        role: 'company',
+        companyRole: 'owner',
+        email: body.email,
+        name: body.name,
+        passwordHash: hashPassword(body.password),
+        companyId: company.id,
         status: company.status === 'rejected' ? 'disabled' : 'active',
       });
       res.status(201).json({ account: { id: a.id, email: a.email, role: a.role } });
@@ -223,12 +255,23 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     scanLimiter,
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ qr: qrText, clientKey, capturedAt: isoDate, gate: optText(60) }), req.body);
-      const out = await scans.checkin({ qrText: body.qr, clientKey: body.clientKey, capturedAt: body.capturedAt, gate: body.gate, scannedBy: req.account });
+      const out = await scans.checkin({
+        qrText: body.qr,
+        clientKey: body.clientKey,
+        capturedAt: body.capturedAt,
+        gate: body.gate,
+        scannedBy: req.account,
+      });
       res.status(out.status).json({
         result: out.body.result,
         outsideEventDays: out.body.outsideEventDays || false,
         participant: out.body.participant,
-        checkin: { id: out.body.checkin.id, day: out.body.checkin.day, checkedInAt: out.body.checkin.checkedInAt, gate: out.body.checkin.gate },
+        checkin: {
+          id: out.body.checkin.id,
+          day: out.body.checkin.day,
+          checkedInAt: out.body.checkin.checkedInAt,
+          gate: out.body.checkin.gate,
+        },
       });
     })
   );
@@ -254,7 +297,10 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
   );
 
   // ── Dashboard (funcionalidade 6) ────────────────────────────────────────
-  router.get('/dashboard', asyncHandler(async (req, res) => res.json(await dashboard.summary())));
+  router.get(
+    '/dashboard',
+    asyncHandler(async (req, res) => res.json(await dashboard.summary()))
+  );
 
   router.get(
     '/dashboard/hourly',
@@ -316,12 +362,16 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     const data = { ...body };
     if (type === 'specific_stands') {
       const ids = body.companyIds !== undefined ? body.companyIds : current ? JSON.parse(current.companyIds || '[]') : [];
-      if (!ids.length) throw new HttpError(400, 'validation_error', 'Escolha pelo menos um estande', { fields: [{ path: 'companyIds', message: 'obrigatório' }] });
+      if (!ids.length)
+        throw new HttpError(400, 'validation_error', 'Escolha pelo menos um estande', {
+          fields: [{ path: 'companyIds', message: 'obrigatório' }],
+        });
       data.companyIds = JSON.stringify([...new Set(ids)]);
       data.target = new Set(ids).size;
     } else {
       if (body.companyIds !== undefined || (body.type && body.type !== 'specific_stands')) data.companyIds = null;
-      if (!current && !body.target) throw new HttpError(400, 'validation_error', 'Informe a meta', { fields: [{ path: 'target', message: 'obrigatório' }] });
+      if (!current && !body.target)
+        throw new HttpError(400, 'validation_error', 'Informe a meta', { fields: [{ path: 'target', message: 'obrigatório' }] });
     }
     return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
   }
@@ -332,7 +382,10 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     if (n !== new Set(ids).size) throw new HttpError(400, 'validation_error', 'Algum estande escolhido não existe ou não está aprovado');
   }
 
-  router.get('/missions', asyncHandler(async (req, res) => res.json({ missions: await missions.listForStaff() })));
+  router.get(
+    '/missions',
+    asyncHandler(async (req, res) => res.json({ missions: await missions.listForStaff() }))
+  );
 
   router.post(
     '/missions',
@@ -413,7 +466,13 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
       const body = parse(z.object({ dataset: z.enum(['participants', 'interests']), format: z.enum(FORMATS) }), req.body);
       const out = await exportsSvc.run({ kind: body.dataset, format: body.format, account: req.account });
       res.set('Cache-Control', 'no-store');
-      res.json({ fileName: out.fileName, mimeType: out.mimeType, rows: out.rows, password: out.password, data: out.buffer.toString('base64') });
+      res.json({
+        fileName: out.fileName,
+        mimeType: out.mimeType,
+        rows: out.rows,
+        password: out.password,
+        data: out.buffer.toString('base64'),
+      });
     })
   );
 
@@ -422,7 +481,16 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
     '/integrations/roster/import',
     asyncHandler(async (req, res) => {
       const body = parse(z.object({ source: z.enum(['fair-monitor-sqlite', 'bigquery']).optional() }), req.body);
-      const out = await roster.importRoster(body.source);
+      const source = body.source || config.roster.source;
+      // Integração não configurada é erro de configuração (409), não falha do
+      // servidor nem do sistema externo (5xx).
+      if (source !== 'fair-monitor-sqlite' && source !== 'bigquery') {
+        throw new HttpError(409, 'integration_not_configured', 'Importação de inscritos não configurada (ROSTER_SOURCE)');
+      }
+      if (source === 'fair-monitor-sqlite' && !config.fairMonitor.dbPath) {
+        throw new HttpError(409, 'integration_not_configured', 'FAIR_MONITOR_DB_PATH não configurado');
+      }
+      const out = await roster.importRoster(source);
       res.status(out.ok ? 200 : 502).json(out);
     })
   );
@@ -430,6 +498,9 @@ function createStaffRouter({ models, sequelize, sessions, scans, dashboard, rost
   router.post(
     '/integrations/fair-monitor/import-stands',
     asyncHandler(async (req, res) => {
+      if (!config.fairMonitor.dbPath) {
+        throw new HttpError(409, 'integration_not_configured', 'FAIR_MONITOR_DB_PATH não configurado');
+      }
       res.json(await roster.importStands());
     })
   );

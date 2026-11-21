@@ -44,7 +44,12 @@ function missionView(m) {
 function missionService({ models, sequelize }) {
   const { Mission, MissionRedemption, Interest, Checkin, Participant } = models;
 
-  const ordered = { order: [['sortOrder', 'ASC'], ['id', 'ASC']] };
+  const ordered = {
+    order: [
+      ['sortOrder', 'ASC'],
+      ['id', 'ASC'],
+    ],
+  };
 
   async function facts(participantId) {
     const [interests, checkins, redemptions] = await Promise.all([
@@ -125,7 +130,9 @@ function missionService({ models, sequelize }) {
     if (!mission.active) throw new HttpError(409, 'mission_inactive', 'Esta missão está desativada');
     const progress = progressOf(mission, await facts(participant.id));
     if (!progress.completed) {
-      throw new HttpError(409, 'mission_not_completed', `Missão ainda não concluída (${progress.current}/${progress.target})`, { progress });
+      throw new HttpError(409, 'mission_not_completed', `Missão ainda não concluída (${progress.current}/${progress.target})`, {
+        progress,
+      });
     }
     return sequelize.transaction(async (transaction) => {
       const existing = await MissionRedemption.findOne({ where: { missionId: mission.id, participantId: participant.id }, transaction });

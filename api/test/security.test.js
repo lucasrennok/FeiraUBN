@@ -54,7 +54,6 @@ test('horário do aparelho absurdo é trocado por agora', () => {
 });
 
 test('CPF: dígitos verificadores e cifra AES-GCM reversível só com a chave certa', () => {
-
   assert.equal(c.cpfValid('123.456.789-09'), true);
   assert.equal(c.cpfValid('123.456.789-00'), false);
   assert.equal(c.cpfValid('111.111.111-11'), false);

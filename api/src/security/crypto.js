@@ -16,7 +16,9 @@ function verifyPassword(password, stored) {
     if (algo !== 'scrypt') return false;
     const expected = Buffer.from(keyB64, 'base64url');
     const actual = crypto.scryptSync(String(password), Buffer.from(saltB64, 'base64url'), expected.length, {
-      N: Number(N), r: Number(r), p: Number(p),
+      N: Number(N),
+      r: Number(r),
+      p: Number(p),
     });
     return crypto.timingSafeEqual(expected, actual);
   } catch (_err) {
@@ -140,8 +142,16 @@ function cpfHash(secret, raw) {
   return d ? hmac(secret, `cpf:${d}`) : null;
 }
 
+const HEX = /^[0-9a-f]+$/i;
+
+/**
+ * Compara dois hashes em hexadecimal em tempo constante. Qualquer entrada que
+ * não seja hex válido (ou de tamanhos diferentes) é simplesmente "diferente":
+ * nunca lança erro (achado pelo teste de propriedade em test/property.test.js).
+ */
 function safeEqualHex(a, b) {
-  if (!a || !b || a.length !== b.length) return false;
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || a.length % 2 !== 0 || !HEX.test(a) || !HEX.test(b))
+    return false;
   return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
 

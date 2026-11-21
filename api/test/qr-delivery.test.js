@@ -53,7 +53,13 @@ test('cadastro manda o QR Code por e-mail, com PNG e PDF anexos', async () => {
 
 test('e-mail sai uma vez só mesmo com aceites simultâneos', async () => {
   const pp = await t.ctx.models.Participant.create({
-    name: 'Corrida', email: 'corrida@test.dev', ethnicity: 'branca', course: 'X', phone: '(19) 90000-1111', cpfEnc: 'v1.x', source: 'app',
+    name: 'Corrida',
+    email: 'corrida@test.dev',
+    ethnicity: 'branca',
+    course: 'X',
+    phone: '(19) 90000-1111',
+    cpfEnc: 'v1.x',
+    source: 'app',
   });
   await Promise.all([1, 2, 3, 4].map(() => t.ctx.qrDelivery.sendOnce(pp.id)));
   await t.mailer.idle();
@@ -111,7 +117,10 @@ test('conta com cadastro incompleto: completa os dados, depois aceita o termo', 
   // Conta antiga (de antes dos campos obrigatórios): sem etnia, telefone e CPF.
   const p = await t.ctx.models.Participant.create({ name: 'Conta Antiga', email: 'antiga@test.dev', course: 'Direito', source: 'app' });
   await t.ctx.models.Account.create({
-    role: 'participant', email: 'antiga@test.dev', name: 'Conta Antiga', participantId: p.id,
+    role: 'participant',
+    email: 'antiga@test.dev',
+    name: 'Conta Antiga',
+    participantId: p.id,
     passwordHash: require('../src/security/crypto').hashPassword('antiga12345'),
   });
   const raw = await t.loginRaw('antiga@test.dev', 'antiga12345');
@@ -126,10 +135,22 @@ test('conta com cadastro incompleto: completa os dados, depois aceita o termo', 
   assert.equal(qr.body.error, 'profile_incomplete');
   assert.equal((await t.api('post', '/me/terms/accept', tok).send({ version: TERMS_VERSION })).body.error, 'profile_incomplete');
   // Os obrigatórios valem aqui também.
-  assert.equal((await t.api('post', '/me/complete-profile', tok).send({ ethnicity: 'branca', course: 'Direito', phone: '(19) 95555-0000' })).status, 400);
-  assert.equal((await t.api('post', '/me/complete-profile', tok).send({ ethnicity: 'x', course: 'Direito', phone: '(19) 95555-0000', cpf: t.randomCpf() })).status, 400);
+  assert.equal(
+    (await t.api('post', '/me/complete-profile', tok).send({ ethnicity: 'branca', course: 'Direito', phone: '(19) 95555-0000' })).status,
+    400
+  );
+  assert.equal(
+    (
+      await t
+        .api('post', '/me/complete-profile', tok)
+        .send({ ethnicity: 'x', course: 'Direito', phone: '(19) 95555-0000', cpf: t.randomCpf() })
+    ).status,
+    400
+  );
 
-  const done = await t.api('post', '/me/complete-profile', tok).send({ ethnicity: 'amarela', course: 'Direito', phone: '(19) 95555-0000', cpf: t.randomCpf() });
+  const done = await t
+    .api('post', '/me/complete-profile', tok)
+    .send({ ethnicity: 'amarela', course: 'Direito', phone: '(19) 95555-0000', cpf: t.randomCpf() });
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.equal(done.body.account.profileComplete, true);
   assert.deepEqual(done.body.account.participant.missingFields, []);
@@ -157,7 +178,12 @@ test('conta com cadastro incompleto: completa os dados, depois aceita o termo', 
 
 test('quem não aceitou o termo atual não entra nem tem o QR lido nos estandes', async () => {
   const reg = await t.api('post', '/auth/register/company').send({
-    companyName: 'Termo SA', cnpj: '11.222.333/0001-81', contactName: 'Dona', email: 'termo@empresa.dev', password: 'empresa123', acceptTerms: true,
+    companyName: 'Termo SA',
+    cnpj: '11.222.333/0001-81',
+    contactName: 'Dona',
+    email: 'termo@empresa.dev',
+    password: 'empresa123',
+    acceptTerms: true,
   });
   await t.api('post', `/staff/companies/${reg.body.account.company.id}/approve`, staff).send({});
   const co = reg.body.token;
@@ -184,5 +210,5 @@ test('quem não aceitou o termo atual não entra nem tem o QR lido nos estandes'
 
 test('PDF aceita nomes com acentos e troca caracteres fora do alfabeto latino', () => {
   assert.equal(pdfSafe('João Ávila — Conceição'), 'João Ávila — Conceição');
-  assert.equal(pdfSafe('Ana 🎉 李'), 'Ana ?? ?');
+  assert.equal(pdfSafe('Ana 🎉 李'), 'Ana ? ?');
 });

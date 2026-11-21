@@ -92,7 +92,12 @@ class _EventMapTabState extends State<EventMapTab> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
               child: Row(children: [
-                for (final f in const [('all', 'Todos'), ('todo', 'Faltam'), ('visited', 'Visitados'), ('want', 'Quero visitar')])
+                for (final f in const [
+                  ('all', 'Todos'),
+                  ('todo', 'Faltam'),
+                  ('visited', 'Visitados'),
+                  ('want', 'Quero visitar')
+                ])
                   Padding(
                     padding: const EdgeInsets.all(4),
                     child: ChoiceChip(
@@ -104,7 +109,9 @@ class _EventMapTabState extends State<EventMapTab> {
               ]),
             ),
             if (list.isEmpty)
-              const Padding(padding: EdgeInsets.all(24), child: Text('Nenhum estande neste filtro.', textAlign: TextAlign.center)),
+              const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('Nenhum estande neste filtro.', textAlign: TextAlign.center)),
             for (final s in list)
               ListTile(
                 leading: Icon(s.visited ? Icons.check_circle : Icons.storefront_outlined, color: _colorFor(s, primary)),
@@ -197,7 +204,8 @@ class _StandSheetState extends State<_StandSheet> {
             controller: _note,
             maxLines: 3,
             maxLength: 1000,
-            decoration: const InputDecoration(labelText: 'Minhas anotações', hintText: 'Ex.: perguntar sobre o programa de estágio'),
+            decoration: const InputDecoration(
+                labelText: 'Minhas anotações', hintText: 'Ex.: perguntar sobre o programa de estágio'),
           ),
           const SizedBox(height: 8),
           BusyButton(label: 'Salvar', onPressed: _save),

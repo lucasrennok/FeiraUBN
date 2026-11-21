@@ -41,14 +41,18 @@ function csvCell(v) {
 function toCsv(columns, rows) {
   const lines = [columns.map((c) => csvCell(c.label)).join(',')];
   for (const r of rows) lines.push(columns.map((c) => csvCell(r[c.key])).join(','));
-  return `﻿${lines.join('\n')}\n`;
+  // BOM: faz o Excel abrir o CSV como UTF-8 (acentos corretos).
+  return `\uFEFF${lines.join('\n')}\n`;
 }
 
 async function toXlsx(columns, rows, sheetName, password) {
   const wb = await XlsxPopulate.fromBlankAsync();
   const sheet = wb.sheet(0).name(sheetName.slice(0, 31));
   columns.forEach((c, i) => {
-    sheet.cell(1, i + 1).value(c.label).style({ bold: true, fill: 'E3EAF6' });
+    sheet
+      .cell(1, i + 1)
+      .value(c.label)
+      .style({ bold: true, fill: 'E3EAF6' });
     sheet.column(i + 1).width(c.width || 20);
   });
   rows.forEach((r, ri) => {
@@ -70,7 +74,15 @@ async function toEncryptedZip(fileName, text, password) {
 
 function stamp(date = new Date(), timeZone = 'America/Sao_Paulo') {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
       .formatToParts(date)
       .map((x) => [x.type, x.value])
   );
@@ -192,7 +204,10 @@ function exportService({ models, config }) {
 
   /** Todas as leituras nos estandes, com a empresa (organização do evento). */
   async function allInterests() {
-    const rows = await Interest.findAll({ include: [Participant, { model: Company, attributes: ['name'] }], order: [['capturedAt', 'ASC']] });
+    const rows = await Interest.findAll({
+      include: [Participant, { model: Company, attributes: ['name'] }],
+      order: [['capturedAt', 'ASC']],
+    });
     const columns = [
       { key: 'capturedAt', label: 'Data e hora', width: 18 },
       { key: 'company', label: 'Empresa', width: 26 },

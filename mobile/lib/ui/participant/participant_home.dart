@@ -239,7 +239,8 @@ class _ProfileTabState extends State<ProfileTab> {
   final _cpf = TextEditingController();
   String? _ethnicity;
 
-  static final _linkedinRe = RegExp(r'^https://([a-z]{2,3}\.)?(www\.)?linkedin\.com/(in|pub)/[A-Za-z0-9_\-%.]+/?$', caseSensitive: false);
+  static final _linkedinRe =
+      RegExp(r'^https://([a-z]{2,3}\.)?(www\.)?linkedin\.com/(in|pub)/[A-Za-z0-9_\-%.]+/?$', caseSensitive: false);
 
   @override
   void initState() {

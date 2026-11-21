@@ -124,6 +124,8 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap, qrDe
       if (!p.cpfEnc && !body.cpf) throw new HttpError(400, 'validation_error', 'Informe o CPF', { fields: { cpf: 'obrigatório' } });
       const patch = { ethnicity: body.ethnicity, course: body.course, phone: body.phone };
       if (body.university !== undefined) patch.university = body.university;
+      // Só campos da lista acima (validados pelo zod); nunca o req.body inteiro.
+      // nosemgrep: javascript.express.security.express-data-exfiltration
       if (body.cpf && !p.cpfEnc) Object.assign(patch, await cpfPatch(p, body.cpf));
       await p.update(patch);
       const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });
@@ -143,6 +145,8 @@ function createMeRouter({ models, config, sessions, qr, missions, eventMap, qrDe
       for (const k of ['phone', 'university', 'course', 'linkedinUrl', 'ethnicity']) {
         if (body[k] !== undefined) patch[k] = body[k];
       }
+      // Lista fechada de campos (acima), já validados pelo zod.
+      // nosemgrep: javascript.express.security.express-data-exfiltration
       if (body.cpf !== undefined) Object.assign(patch, await cpfPatch(p, body.cpf));
       await p.update(patch);
       const account = await Account.findByPk(req.account.id, { include: [Participant, Company] });

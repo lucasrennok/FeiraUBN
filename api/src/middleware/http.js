@@ -36,7 +36,7 @@ function errorHandler(err, req, res, next) {
   if (err && err.name === 'SequelizeUniqueConstraintError') {
     return res.status(409).json({ error: 'conflict', message: 'Registro duplicado' });
   }
-  // eslint-disable-next-line no-console
+
   console.error(err);
   return res.status(500).json({ error: 'internal_error', message: 'Erro interno' });
 }

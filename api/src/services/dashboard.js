@@ -29,7 +29,9 @@ function dashboardService({ models, config, roster }) {
     const attendedAnyDay = await Checkin.count({ distinct: true, col: 'participant_id' });
 
     const labels = Object.fromEntries(eventDays.map((d) => [d.day, d.label]));
-    const allDays = [...new Set([...eventDays.map((d) => d.day), ...Object.keys(checkinDays), ...Object.keys(interestDays)])].sort((a, b) => a.localeCompare(b));
+    const allDays = [...new Set([...eventDays.map((d) => d.day), ...Object.keys(checkinDays), ...Object.keys(interestDays)])].sort((a, b) =>
+      a.localeCompare(b)
+    );
 
     const days = [];
     for (const day of allDays) {
@@ -90,8 +92,12 @@ function dashboardService({ models, config, roster }) {
       Interest.findAll({ where: { day }, attributes: ['capturedAt'], raw: true }),
     ]);
     const hours = Array.from({ length: 24 }, (_, h) => ({ hour: h, checkins: 0, interests: 0 }));
-    checkins.forEach((r) => { hours[hourOf(r.checkedInAt, config.timeZone)].checkins += 1; });
-    interests.forEach((r) => { hours[hourOf(r.capturedAt, config.timeZone)].interests += 1; });
+    checkins.forEach((r) => {
+      hours[hourOf(r.checkedInAt, config.timeZone)].checkins += 1;
+    });
+    interests.forEach((r) => {
+      hours[hourOf(r.capturedAt, config.timeZone)].interests += 1;
+    });
     return { day, hours };
   }
 

@@ -10,20 +10,37 @@ const { hashPassword } = require('../src/security/crypto');
 
 function ask(question) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => rl.question(question, (a) => { rl.close(); resolve(a); }));
+  return new Promise((resolve) =>
+    rl.question(question, (a) => {
+      rl.close();
+      resolve(a);
+    })
+  );
 }
 
 (async () => {
   const [email, name] = process.argv.slice(2);
-  if (!email) { console.error('uso: npm run create-staff -- email@exemplo.com "Nome"'); process.exit(1); }
+  if (!email) {
+    console.error('uso: npm run create-staff -- email@exemplo.com "Nome"');
+    process.exit(1);
+  }
   const password = process.env.STAFF_PASSWORD || (await ask('Senha (mín. 8 caracteres): '));
-  if (password.length < 8) { console.error('senha curta demais'); process.exit(1); }
+  if (password.length < 8) {
+    console.error('senha curta demais');
+    process.exit(1);
+  }
   const config = loadConfig();
   const { sequelize, models } = await connect(config);
   await runMigrations(sequelize);
   const exists = await models.Account.findOne({ where: { email: email.toLowerCase() } });
-  if (exists) { console.error('já existe conta com este e-mail'); process.exit(1); }
+  if (exists) {
+    console.error('já existe conta com este e-mail');
+    process.exit(1);
+  }
   await models.Account.create({ role: 'staff', email: email.toLowerCase(), name: name || null, passwordHash: hashPassword(password) });
   console.log(`funcionário criado: ${email}`);
   await sequelize.close();
-})().catch((err) => { console.error(err); process.exit(1); });
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

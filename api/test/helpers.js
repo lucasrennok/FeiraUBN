@@ -70,16 +70,34 @@ async function makeApp(overrides = {}, deps = {}) {
     const n = crypto.randomBytes(4).toString('hex');
     // Senha aleatória por pessoa (sem credencial fixa no código de teste).
     const body = {
-      name: `Pessoa ${n}`, email: `p${n}@test.dev`, password: crypto.randomBytes(12).toString('base64url'),
-      cpf: randomCpf(), ethnicity: 'parda', phone: '(19) 90000-0000', course: 'Engenharia',
-      acceptTerms: true, ...data,
+      name: `Pessoa ${n}`,
+      email: `p${n}@test.dev`,
+      password: crypto.randomBytes(12).toString('base64url'),
+      cpf: randomCpf(),
+      ethnicity: 'parda',
+      phone: '(19) 90000-0000',
+      course: 'Engenharia',
+      acceptTerms: true,
+      ...data,
     };
     const res = await api('post', '/auth/register/participant').send(body);
     if (res.status !== 201) throw new Error(`register: ${res.status} ${JSON.stringify(res.body)}`);
     return { ...res.body, email: body.email };
   }
   const key = () => `k-${crypto.randomUUID()}`;
-  return { app, api, login, loginRaw, registerParticipant, key, randomCpf, fairMonitor, ctx: app.locals.ctx, mailer: app.locals.ctx.mailer, close: app.locals.close };
+  return {
+    app,
+    api,
+    login,
+    loginRaw,
+    registerParticipant,
+    key,
+    randomCpf,
+    fairMonitor,
+    ctx: app.locals.ctx,
+    mailer: app.locals.ctx.mailer,
+    close: app.locals.close,
+  };
 }
 
 /** CPF aleatório com dígitos verificadores válidos (só para testes). */

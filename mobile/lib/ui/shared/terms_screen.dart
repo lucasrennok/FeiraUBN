@@ -118,7 +118,8 @@ class _TermsGateScreenState extends State<TermsGateScreen> {
                   controlAffinity: ListTileControlAffinity.leading,
                   value: _checked,
                   onChanged: (v) => setState(() => _checked = v ?? false),
-                  title: const Text('Li e aceito o Termo de Aceite de uso, armazenamento e compartilhamento dos meus dados'),
+                  title: const Text(
+                      'Li e aceito o Termo de Aceite de uso, armazenamento e compartilhamento dos meus dados'),
                 ),
                 BusyButton(label: 'Aceitar e continuar', onPressed: _checked ? () => _accept(terms) : null),
                 const SizedBox(height: 8),
@@ -146,7 +147,8 @@ class TermsReaderScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Termo de Aceite')),
       body: AsyncView<Terms>(
         load: api.terms,
-        builder: (context, terms, reload) => ListView(padding: const EdgeInsets.all(20), children: [TermsText(terms: terms)]),
+        builder: (context, terms, reload) =>
+            ListView(padding: const EdgeInsets.all(20), children: [TermsText(terms: terms)]),
       ),
     );
   }
@@ -177,7 +179,8 @@ class TermsCheckboxField extends FormField<bool> {
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TermsReaderScreen())),
+                    onPressed: () =>
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => const TermsReaderScreen())),
                     child: const Text('Ler o termo completo'),
                   ),
                 ),
@@ -185,7 +188,8 @@ class TermsCheckboxField extends FormField<bool> {
               if (state.hasError)
                 Padding(
                   padding: const EdgeInsets.only(left: 12),
-                  child: Text(state.errorText!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+                  child: Text(state.errorText!,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
                 ),
             ]);
           },

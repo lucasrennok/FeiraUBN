@@ -37,7 +37,8 @@ class _MembersScreenState extends State<MembersScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text('Desativar ${m.name ?? m.email}?'),
-          content: const Text('O funcionário é desconectado na hora e não consegue mais entrar. Você pode reativar depois.'),
+          content:
+              const Text('O funcionário é desconectado na hora e não consegue mais entrar. Você pode reativar depois.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Desativar')),
