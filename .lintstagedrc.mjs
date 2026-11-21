@@ -7,6 +7,8 @@ const eslint = 'node api/node_modules/eslint/bin/eslint.js --flag v10_config_loo
 export default {
   // API: ESLint (corrige o que der; erro ou aviso bloqueia o commit) e Prettier.
   'api/**/*.js': (files) => [`${eslint} --fix --max-warnings=0 ${quote(files)}`, `prettier --write ${quote(files)}`],
+  // Teste de carga (k6): só formatação; o ESLint da API não conhece o k6.
+  'loadtest/**/*.js': (files) => `prettier --write ${quote(files)}`,
   // JSON e YAML (workflows, compose): só formatação.
   '*.{json,yml,yaml}': (files) => {
     const list = files.filter((f) => !f.endsWith('package-lock.json'));
