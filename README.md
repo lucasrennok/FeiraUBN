@@ -224,15 +224,21 @@ Tudo roda sozinho no GitHub Actions; o passo a passo de cada ferramenta está em
 
 | Workflow | Quando | O que roda |
 |---|---|---|
-| `ci.yml` (CI/CD) | todo push e pull request | Prettier, ESLint, commitlint, testes + cobertura (SQLite e PostgreSQL), `dart format`/`flutter analyze`/`flutter test`, Semgrep, hadolint, actionlint, zizmor, gitleaks, osv-scanner; depois, o deploy |
-| `deploy-api.yml` | chamado pelo CI/CD ou à mão | build da imagem, Trivy, ECR, EC2 (SSM), `/health` |
+| `ci.yml` (CI/CD) | todo push e pull request | Prettier, ESLint, commitlint, testes + cobertura (SQLite e PostgreSQL), `dart format`/`flutter analyze`/`flutter test`, Semgrep, hadolint, actionlint, zizmor, gitleaks, osv-scanner; depois, o deploy. Os testes da API e do app só rodam quando a parte deles muda |
+| `deploy-api.yml` (Deploy) | chamado pelo CI/CD ou à mão | só o que mudou: imagem da API (com cache) e/ou do site (Flutter web + Caddy), Trivy, ECR (mantém 5 imagens de cada), EC2 (SSM), backup diário no S3, confere `/health` e o site |
 | `security.yml` | segunda-feira de madrugada ou à mão | DAST (Schemathesis + OWASP ZAP), Trivy (imagem e configuração), Stryker |
 
 Toda rota da API precisa estar em `api/openapi.yaml` e na matriz de permissões (`api/test/authz-matrix.test.js`): o teste falha se faltar.
 
+**Onde ver a cobertura de testes:**
+- **No GitHub:** **Actions → CI/CD →** abra a execução → role a página **Summary** até "Cobertura de testes": o total e, em "Por arquivo", uma tabela do arquivo menos coberto ao mais coberto (API e app). O arquivo `lcov.info` fica em **Artifacts** (`cobertura-api`, `cobertura-app`) para abrir em ferramentas como a extensão Coverage Gutters do VS Code.
+- **Na sua máquina:** `npm run test:coverage` (em `api/`) imprime a tabela por arquivo no final; no app, `flutter test --coverage` gera `mobile/coverage/lcov.info`.
+
 ## Produção (resumo)
 
-> Passo a passo completo de GitHub + AWS (EC2 + RDS + deploy automático): **[DEPLOY.md](DEPLOY.md)**.
+> Passo a passo completo de GitHub + AWS (EC2 + RDS ou banco na EC2, backup no S3, deploy automático da API e do site): **[DEPLOY.md](DEPLOY.md)**.
+
+O app Flutter também roda no navegador: o deploy publica o site em `https://SEU_DOMINIO` e a API em `https://SEU_DOMINIO/api/v1`, no mesmo servidor (sem CORS). No navegador, sem `API_URL`, o app usa o próprio domínio de onde foi aberto.
 
 
 1. Crie um PostgreSQL (Cloud SQL) e defina `DATABASE_URL`, `DATABASE_SSL=1`, `NODE_ENV=production` e `QR_SECRET` (gere com `openssl rand -hex 32`).

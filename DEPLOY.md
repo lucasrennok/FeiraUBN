@@ -3,7 +3,7 @@
 Depois de configurado, todo `git push` na `master` roda o pipeline **CI/CD** (`.github/workflows/ci.yml`):
 
 - **CI:** formatação e lint, testes da API (SQLite e PostgreSQL) com cobertura mínima, testes do app Flutter, análise de segurança do código (Semgrep), dos workflows (zizmor, actionlint), do Dockerfile (hadolint), segredos (gitleaks) e dependências vulneráveis (osv-scanner).
-- **CD:** se **tudo** passar e o push mexer em `api/` ou `deploy/aws/`, gera a imagem Docker, procura vulnerabilidades nela (Trivy) e coloca no ar na AWS.
+- **CD:** se **tudo** passar, publica só o que mudou: a **API** (push em `api/` ou `deploy/aws/`) e/ou o **site** (o app Flutter compilado para web, push em `mobile/`). As imagens passam pelo Trivy antes de ir para a AWS.
 
 Toda segunda-feira (ou quando você pedir) o workflow **Segurança** roda o DAST (Schemathesis e OWASP ZAP atacando a API de verdade), o Trivy na imagem e na configuração e o mutation testing (Stryker). O documento `docs/CI-CD.pdf` explica cada ferramenta.
 
@@ -11,10 +11,13 @@ Toda segunda-feira (ou quando você pedir) o workflow **Segurança** roda o DAST
 GitHub (push na master)
    │  GitHub Actions ── OIDC (sem chave da AWS guardada no GitHub)
    ▼
-Amazon ECR (imagem da API) ──► EC2 (Docker: API + Caddy com HTTPS automático) ──► RDS PostgreSQL
-                                  ▲ atualizada via SSM Run Command (sem SSH, porta 22 fechada)
-App Flutter (APK) ── https://api.seu-dominio ──┘
+Amazon ECR (imagens api-* e web-*) ──► EC2 (Docker: API + Caddy com o site e HTTPS) ──► RDS PostgreSQL
+                                          ▲ atualizada via SSM Run Command          (ou Postgres na EC2
+                                          │ (sem SSH, porta 22 fechada)              + backup diário no S3)
+App (APK) e navegador ── https://seu-dominio  (site em /, API em /api/v1)
 ```
+
+Os testes pesados (fuzzing, DAST, mutation testing) rodam só nas máquinas temporárias do GitHub Actions, contra uma cópia descartável da API. **A AWS só recebe imagens prontas e já verificadas**: não há processamento de CI na EC2.
 
 **Por que EC2 + RDS?**
 - É o caminho mais simples e barato para um evento com algumas centenas ou milhares de pessoas.
@@ -60,7 +63,14 @@ App Flutter (APK) ── https://api.seu-dominio ──┘
 
 **ECR → Create repository** → nome `ubn-app-api`, privado → Create.
 
-### 2.3 Banco PostgreSQL (RDS)
+O mesmo repositório guarda as imagens da API (`api-<commit>`) e do site (`web-<commit>`). O deploy aplica sozinho a regra de ciclo de vida `deploy/aws/ecr-lifecycle-policy.json`: **mantém só as 5 imagens mais recentes de cada** (o suficiente para voltar versões) e apaga o resto, para não acumular armazenamento pago. Para conferir: **ECR → ubn-app-api → Lifecycle policy**.
+
+### 2.3 Banco PostgreSQL: RDS ou na própria EC2
+
+Escolha um:
+
+- **RDS (recomendado para o dia do evento):** backups automáticos, mais robusto. Depois que os créditos/plano gratuito acabam, é o item mais caro da conta.
+- **Postgres na própria EC2 (mais barato):** custo zero de banco; pule este passo e, no `.env` (passo 2.7), use a opção (b) com `COMPOSE_PROFILES=localdb`. Sem os backups automáticos do RDS, **configure o backup no S3 (passo 2.9)**. Dá para começar assim nos testes e migrar para o RDS antes da feira (com um backup e um restore, veja "Backup no S3").
 
 **RDS → Create database:**
 
@@ -85,6 +95,7 @@ Quando ficar "Available", copie o **Endpoint**, algo como `ubn-db.xxxx.sa-east-1
 **IAM → Roles → Create role → AWS service → EC2.**
 - Políticas: `AmazonSSMManagedInstanceCore` (para o deploy e o terminal pelo navegador) e `AmazonEC2ContainerRegistryReadOnly` (para baixar a imagem).
 - Nome: `ubn-ec2-role`.
+- Para o backup no S3 (passo 2.9), este papel ganha mais uma política depois.
 
 ### 2.5 Servidor (EC2)
 
@@ -94,22 +105,33 @@ Quando ficar "Available", copie o **Endpoint**, algo como `ubn-db.xxxx.sa-east-1
 |---|---|
 | Name | `ubn-api` |
 | AMI | Amazon Linux 2023 (**64-bit x86**) |
-| Instance type | `t3.small` (ou `t3.micro` para economizar) |
+| Instance type | `t3.micro` (plano gratuito; veja "Tamanho da EC2" abaixo) |
 | Key pair | **Proceed without a key pair**: o acesso é pelo Session Manager, sem SSH |
 | Network → Security group | criar `ubn-api-sg` com entrada **HTTP 80** e **HTTPS 443** de `0.0.0.0/0`. **Não** abra a porta 22. |
 | Advanced details → IAM instance profile | `ubn-ec2-role` |
 | Advanced details → User data | cole o conteúdo de `deploy/aws/ec2-user-data.sh` |
 
+**Tamanho da EC2.** É escolhido aqui, no console da AWS (não no deploy):
+
+| Tipo | Memória | Quando usar | No `/opt/ubn/.env` |
+|---|---|---|---|
+| `t3.micro` | 1 GB | testes e evento pequeno; entra no plano gratuito | padrão (nada a mudar) |
+| `t3.small` | 2 GB | evento com mais acessos simultâneos, ou banco na própria EC2 | `API_MEM_LIMIT=1g` `NODE_MAX_HEAP_MB=768` |
+| `t3.medium` | 4 GB | evento grande | `API_MEM_LIMIT=2g` `NODE_MAX_HEAP_MB=1536` |
+
+O script de criação (`ec2-user-data.sh`) já cria 1 GB de swap de reserva, e o `docker-compose.prod.yml` limita a memória de cada container para a `t3.micro` não travar. **Para trocar depois:** **EC2 → Instances → ubn-api → Instance state → Stop**, depois **Actions → Instance settings → Change instance type**, escolha o novo tipo e **Start**. O Elastic IP continua o mesmo; ajuste os valores de memória no `.env` e rode `sudo docker compose up -d` na pasta `/opt/ubn`. Os tipos `t4g` (processador Graviton/ARM) são ~20% mais baratos, mas exigem imagens ARM: hoje o deploy gera imagens x86, então fique nos `t3`.
+
 Depois de criar:
 
 1. **IP fixo:** em **EC2 → Elastic IPs → Allocate**, depois **Associate** à instância `ubn-api`. Anote o IP.
+   > 💡 **Custo do IP público:** desde 2024 a AWS cobra todo endereço IPv4 público, cerca de US$ 0,005 por hora (≈ US$ 3,60/mês), **ligado ou não** a uma instância. Com a EC2 desligada o Elastic IP continua cobrando. Se for deixar tudo parado por semanas, faça **Release** do IP; ao voltar, aloque outro (**Allocate** → **Associate**) e atualize o DNS (ou o endereço `sslip.io`).
 2. **Liberar o banco para a EC2:** em **EC2 → Security Groups → `ubn-db-sg` → Edit inbound rules**, adicione PostgreSQL 5432 com **Source = `ubn-api-sg`** (o security group, não um IP).
 
 ### 2.6 Domínio (HTTPS)
 
-O app Android de produção só fala com HTTPS. O Caddy emite o certificado sozinho, mas precisa de um nome de domínio:
+O site e a API ficam **no mesmo endereço**: `https://SEU_DOMINIO` abre o site e `https://SEU_DOMINIO/api/v1` é a API (o Caddy separa as rotas; por isso o navegador não precisa de CORS). O app Android de produção só fala com HTTPS. O Caddy emite o certificado sozinho, mas precisa de um nome de domínio:
 
-- **Com domínio próprio** (ex.: `feiraubn.org`): crie um registro **A** `api` apontando para o Elastic IP. Funciona no Registro.br, no Route 53 ou no Cloudflare (no Cloudflare, use "DNS only", sem a nuvem laranja).
+- **Com domínio próprio** (ex.: `feiraubn.org`): crie um registro **A** (ex.: `feira`) apontando para o Elastic IP. Funciona no Registro.br, no Route 53 ou no Cloudflare (no Cloudflare, use "DNS only", sem a nuvem laranja).
 - **Sem domínio, para testar:** use `54-232-10-20.sslip.io`, trocando pelos números do seu Elastic IP com hífens. Ele já resolve para o seu IP.
 
 ### 2.7 Segredos na EC2 (`/opt/ubn/.env`)
@@ -128,7 +150,7 @@ O app Android de produção só fala com HTTPS. O Caddy emite o certificado sozi
    sudo nano /opt/ubn/.env
    ```
 
-4. Cole o conteúdo de `deploy/aws/env.production.example` e preencha `DOMAIN`, `DATABASE_URL` (com o endpoint e a senha do RDS), `QR_SECRET`, `PII_SECRET`, `BOOTSTRAP_STAFF_EMAIL` e `BOOTSTRAP_STAFF_PASSWORD`. Salve com Ctrl+O, Enter e Ctrl+X.
+4. Cole o conteúdo de `deploy/aws/env.production.example` e preencha `DOMAIN`, o banco (opção (a) RDS ou (b) na EC2), `QR_SECRET`, `PII_SECRET`, `BOOTSTRAP_STAFF_EMAIL` e `BOOTSTRAP_STAFF_PASSWORD`. Se a EC2 não for `t3.micro`, ajuste os valores de memória. Salve com Ctrl+O, Enter e Ctrl+X.
 5. Proteja o arquivo:
 
    ```bash
@@ -174,6 +196,38 @@ O papel só pode ser assumido por **esse** repositório, no ambiente `production
 
 ---
 
+### 2.9 Backup do banco no S3 (recomendado; obrigatório com o banco na EC2)
+
+Um backup completo do banco por dia, compactado, num bucket privado. Os de mais de 30 dias são apagados sozinhos. Um banco do tamanho da feira gera poucos MB por dia: o custo é de centavos.
+
+1. **S3 → Create bucket:** nome único (ex.: `ubn-backups-SEU_ACCOUNT_ID`), região `sa-east-1`, deixe **Block all public access** ligado e **Bucket Versioning** desligado → Create.
+2. **Apagar backups antigos:** no bucket, **Management → Create lifecycle rule** → nome `apagar-30-dias`, prefixo `db/`, marque **Expire current versions of objects** = 30 dias → Create. (É a regra de `deploy/aws/s3-backup-lifecycle.json`.)
+3. **Permissão da EC2:** **IAM → Policies → Create policy → JSON**, cole `deploy/aws/iam/ec2-backup-s3-policy.json` trocando `SEU_BUCKET_DE_BACKUP`, nome `ubn-ec2-backup-s3`. Depois **IAM → Roles → ubn-ec2-role → Add permissions → Attach policies** → `ubn-ec2-backup-s3`. A EC2 só consegue **enviar** arquivos para `db/` desse bucket (não lê nem apaga).
+4. No `/opt/ubn/.env`, preencha `BACKUP_S3_BUCKET=nome-do-bucket`.
+
+O deploy instala o agendamento (`ubn-backup.timer`, todo dia às 03:30 de Brasília). Para testar na hora, pelo Session Manager:
+
+```bash
+sudo /opt/ubn/backup.sh              # deve terminar com "Backup enviado: s3://..."
+systemctl list-timers ubn-backup.timer
+```
+
+**Restaurar um backup** (ex.: migrar do banco na EC2 para o RDS, ou voltar no tempo):
+
+1. Dê à EC2 permissão de **leitura** temporária: na política `ubn-ec2-backup-s3`, troque `"s3:PutObject"` por `["s3:PutObject", "s3:GetObject"]`.
+2. Na EC2 (Session Manager), com o `DATABASE_URL` do `.env` apontando para o banco de destino (vazio):
+
+   ```bash
+   cd /opt/ubn
+   sudo aws s3 cp s3://SEU_BUCKET/db/ubn-AAAAMMDDTHHMMSSZ.sql.gz /tmp/restore.sql.gz
+   sudo bash -c 'set -a; . ./images.env; set +a; gunzip -c /tmp/restore.sql.gz | docker compose --profile backup run --rm -T --entrypoint sh backup -c "psql \"\$DATABASE_URL\""'
+   sudo rm /tmp/restore.sql.gz
+   ```
+
+3. Volte a política para só `s3:PutObject`.
+
+---
+
 ## Parte 3 — Ligar o deploy no GitHub
 
 No repositório, em **Settings**:
@@ -187,19 +241,20 @@ No repositório, em **Settings**:
 | `AWS_REGION` | `sa-east-1` |
 | `AWS_DEPLOY_ROLE_ARN` | `arn:aws:iam::123456789012:role/ubn-github-deploy` |
 | `EC2_INSTANCE_ID` | `i-0abc123def456` |
-| `API_DOMAIN` | `api.feiraubn.org` |
-| `API_URL` | `https://api.feiraubn.org/api/v1` (usado no build do APK) |
+| `API_DOMAIN` | `feira.feiraubn.org` (o mesmo `DOMAIN` do `.env`: site e API) |
+| `API_URL` | `https://feira.feiraubn.org/api/v1` (usado no build do APK) |
 
 Nenhum desses valores é segredo: a segurança vem do OIDC e das políticas do IAM. Os segredos de verdade ficam só no `/opt/ubn/.env` da EC2.
 
-3. Para disparar o deploy, vá em **Actions → Deploy API → Run workflow** (testa e publica), ou faça qualquer push que mexa em `api/` (o CI/CD publica depois de todas as verificações).
-4. O último passo do workflow confere `https://SEU_DOMINIO/health`. Teste também no navegador; deve aparecer `{"ok":true,"db":"postgres",...}`.
+3. **Primeiro deploy (manual):** **Actions → Deploy → Run workflow**, com **API** e **site** marcados. Depois disso, cada push publica sozinho só o que mudou (API e/ou site), depois de todas as verificações do CI/CD.
+4. O último passo confere `https://SEU_DOMINIO/health` e `https://SEU_DOMINIO/`. No navegador: o site abre na raiz, e `/health` mostra `{"ok":true,"db":"postgres",...}`.
 5. Entre no app com o `BOOTSTRAP_STAFF_EMAIL`. Pelo app ou pela API você cria outros funcionários e aprova empresas.
 
 ---
 
 ## Parte 4 — Distribuir o app
 
+- **Navegador (site):** já está no ar em `https://SEU_DOMINIO`, atualizado a cada deploy. Bom para a organização e as empresas usarem no notebook; para os participantes, prefira o app (o login fica guardado com mais segurança no celular).
 - **Android:**
   1. Depois de definir `API_URL`, rode **Actions → CI/CD → Run workflow** e baixe o `ubn-app-apk`.
   2. Instale nos celulares da equipe e das empresas (ative "instalar apps desconhecidos").
@@ -232,9 +287,9 @@ sudo docker compose restart api           # reinicia a API (ex.: depois de edita
 - **Integração com o fair-monitor:**
   - O encaminhamento de visitas precisa que o fair-monitor esteja num endereço público (`FAIR_MONITOR_URL=https://...`).
   - A importação pelo arquivo SQLite (`FAIR_MONITOR_DB_PATH`) só funciona com os dois na mesma máquina. Na nuvem, use a opção do BigQuery.
-- **Backups:** o RDS faz backup automático diário. Antes do evento, faça também um snapshot manual.
+- **Backups:** com `BACKUP_S3_BUCKET` preenchido, um backup por dia vai para o S3 (passo 2.9). Com RDS, ele também faz o backup automático dele; antes do evento, faça ainda um snapshot manual.
 - **Atualizar:** basta `git push` na `master`.
-- **Voltar uma versão:** em **Actions → CI/CD**, abra a execução da versão boa e use "Re-run jobs" no job **Deploy da API** (ou rode **Deploy API → Run workflow** escolhendo o commit).
+- **Voltar uma versão:** em **Actions → CI/CD**, abra a execução da versão boa e use "Re-run jobs" no job **Deploy na AWS** (ou rode **Deploy → Run workflow** escolhendo o commit). O ECR guarda as 5 últimas versões de cada imagem.
 
 ## Depois da feira (para não pagar à toa)
 
@@ -242,7 +297,18 @@ sudo docker compose restart api           # reinicia a API (ex.: depois de edita
 2. **RDS:** faça um snapshot final e apague a instância. O snapshot custa pouco.
 3. **EC2:** use *Stop* para pausar ou *Terminate* para apagar.
 4. **Elastic IP:** use **Release**. IP parado também é cobrado.
-5. **ECR:** apague as imagens antigas.
+5. **ECR:** a regra já deixa só 5 imagens de cada; se não for mais usar, apague o repositório.
+6. **S3:** os backups somem sozinhos em 30 dias; guarde o último que quiser manter e apague o bucket quando não precisar mais.
+
+## Custos: onde economizar
+
+- **EC2 `t3.micro`** (plano gratuito) com os limites de memória e o swap já configurados. Aumente o tipo só se precisar (veja "Tamanho da EC2").
+- **Banco:** Postgres na EC2 + backup no S3 em vez do RDS durante os testes.
+- **IP público:** cobrado mesmo parado; libere (Release) se for ficar semanas sem usar.
+- **ECR:** a regra de ciclo de vida mantém só 5 imagens de cada.
+- **CI/CD:** roda no GitHub, não na AWS; o deploy só publica o que mudou e as imagens reaproveitam camadas em cache.
+- **Ligar só quando usar:** pare EC2 e RDS fora dos testes e do evento (o RDS parado religa sozinho depois de 7 dias).
+- **Alerta de orçamento** (passo 2.1): avisa por e-mail se algo escapar.
 
 ## Alternativa mais "gerenciada": ECS Express Mode
 
