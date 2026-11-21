@@ -1,11 +1,11 @@
 {
-    "name": "ubn_app",
-    "short_name": "ubn_app",
+    "name": "Feira UBN",
+    "short_name": "Feira UBN",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "App da Feira UBN: QR Code de entrada, mapa do evento e estandes.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

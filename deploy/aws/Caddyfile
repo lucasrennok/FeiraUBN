@@ -1,10 +1,38 @@
-# HTTPS automático para o domínio em $DOMAIN (ex.: api.feiraubn.org ou
-# 54-232-10-20.sslip.io). O Caddy obtém e renova o certificado sozinho.
+# Um domínio só para o site e para a API (ex.: feiraubn.org ou
+# 54-232-10-20.sslip.io). O Caddy obtém e renova o certificado HTTPS sozinho.
+#
+#   https://DOMINIO/api/...   → API (Node)
+#   https://DOMINIO/health    → API (verificação de saúde)
+#   https://DOMINIO/...       → site (app Flutter compilado para web)
+#
+# Como site e API ficam no mesmo endereço, o navegador não precisa de CORS.
 {$DOMAIN} {
-	encode gzip
+	encode zstd gzip
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
 		-Server
 	}
-	reverse_proxy api:3001
+
+	handle /api/* {
+		reverse_proxy api:3001
+	}
+	handle /health {
+		reverse_proxy api:3001
+	}
+
+	# Site estático (Flutter web): página única, então qualquer caminho que não
+	# for arquivo cai no index.html. "no-cache" faz o navegador conferir cada
+	# arquivo com o servidor (resposta 304, minúscula, quando nada mudou): os
+	# nomes dos arquivos do Flutter não mudam entre versões, e assim ninguém
+	# fica com o site antigo depois de um deploy.
+	handle {
+		root * /srv/web
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
 }
