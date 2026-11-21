@@ -1,0 +1,8 @@
+[Unit]
+Description=Backup do banco da Feira UBN para o S3
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ubn/backup.sh

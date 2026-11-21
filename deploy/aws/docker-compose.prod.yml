@@ -1,8 +1,14 @@
 # Produção na EC2. Os arquivos ficam em /opt/ubn na instância; o deploy do
-# GitHub Actions copia este arquivo e o Caddyfile para lá a cada versão.
+# GitHub Actions copia este arquivo, o Caddyfile e o backup para lá a cada versão.
 #
-#   /opt/ubn/.env  → segredos (criado UMA vez à mão; nunca vai para o Git)
-#   API_IMAGE      → definido pelo deploy (imagem do ECR com a tag do commit)
+#   /opt/ubn/.env        → segredos e ajustes (criado UMA vez à mão; nunca vai para o Git)
+#   /opt/ubn/images.env  → API_IMAGE e WEB_IMAGE (escrito pelo deploy, com a tag do commit)
+#
+# Memória: os limites padrão cabem numa t3.micro (1 GB de RAM + 1 GB de swap).
+# Numa EC2 maior, aumente no .env (veja env.production.example):
+#   t3.micro/t4g.micro (1 GB):  API_MEM_LIMIT=512m  NODE_MAX_HEAP_MB=320
+#   t3.small/t4g.small (2 GB):  API_MEM_LIMIT=1g    NODE_MAX_HEAP_MB=768
+#   t3.medium (4 GB):           API_MEM_LIMIT=2g    NODE_MAX_HEAP_MB=1536
 services:
   api:
     image: ${API_IMAGE:?defina API_IMAGE}
@@ -12,6 +18,10 @@ services:
       NODE_ENV: production
       PORT: "3001"
       TRUST_PROXY: "1"
+      # Limite do heap do Node abaixo do limite do container: em vez de o
+      # sistema matar o processo, o Node libera memória antes.
+      NODE_OPTIONS: --max-old-space-size=${NODE_MAX_HEAP_MB:-320}
+    mem_limit: ${API_MEM_LIMIT:-512m}
     expose: ["3001"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -25,31 +35,55 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "5" }
 
-  # Proxy com HTTPS automático (Let's Encrypt). Só ele fica exposto à internet.
-  caddy:
-    image: caddy:2
+  # Site (app Flutter para web) + HTTPS automático (Let's Encrypt) + proxy para
+  # a API. Só ele fica exposto à internet. Sem WEB_IMAGE (antes do primeiro
+  # deploy do site), sobe o Caddy puro: a API funciona e o site fica vazio.
+  web:
+    image: ${WEB_IMAGE:-caddy:2-alpine}
     restart: unless-stopped
     depends_on: [api]
     ports: ["80:80", "443:443"]
     environment:
       DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+    mem_limit: ${WEB_MEM_LIMIT:-128m}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
-  # OPCIONAL (mais barato, menos robusto): Postgres na própria EC2 em vez do RDS.
-  # Ative com:  docker compose --profile localdb up -d
-  # e use DATABASE_URL=postgres://ubn:SENHA@db:5432/ubn_app no .env.
+  # OPCIONAL (mais barato): Postgres na própria EC2 em vez do RDS. Ative com
+  #   COMPOSE_PROFILES=localdb   e   DATABASE_URL=postgres://ubn:SENHA@db:5432/ubn_app
+  # no .env. Sem os backups automáticos do RDS: configure o backup no S3
+  # (BACKUP_S3_BUCKET, veja DEPLOY.md).
   db:
     image: postgres:16
     profiles: ["localdb"]
     restart: unless-stopped
     environment:
       POSTGRES_USER: ubn
-      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:-troque-esta-senha}
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:-} # obrigatória com COMPOSE_PROFILES=localdb
       POSTGRES_DB: ubn_app
+    # Ajustado para pouca memória; numa EC2 maior pode subir shared_buffers.
+    command: ["postgres", "-c", "shared_buffers=${DB_SHARED_BUFFERS:-64MB}", "-c", "max_connections=30"]
+    mem_limit: ${DB_MEM_LIMIT:-256m}
     volumes: [pgdata:/var/lib/postgresql/data]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Backup do banco (RDS ou local): só roda quando chamado por backup.sh
+  # (timer diário instalado pelo deploy). Escreve o dump compactado na saída.
+  backup:
+    image: postgres:16
+    profiles: ["backup"]
+    env_file: .env
+    environment:
+      PGSSLMODE: ${PGSSLMODE:-prefer}
+    entrypoint: ["sh", "-c", 'pg_dump --no-owner --no-privileges "$$DATABASE_URL" | gzip -9']
+    mem_limit: 256m
 
 volumes:
   caddy_data:

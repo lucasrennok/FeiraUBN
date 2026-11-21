@@ -1,0 +1,11 @@
+{
+  "Rules": [
+    {
+      "ID": "apagar-backups-com-mais-de-30-dias",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "db/" },
+      "Expiration": { "Days": 30 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}

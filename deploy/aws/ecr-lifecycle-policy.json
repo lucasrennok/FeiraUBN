@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "rulePriority": 1,
+      "description": "API: manter as 5 imagens mais recentes",
+      "selection": { "tagStatus": "tagged", "tagPrefixList": ["api-"], "countType": "imageCountMoreThan", "countNumber": 5 },
+      "action": { "type": "expire" }
+    },
+    {
+      "rulePriority": 2,
+      "description": "Site: manter as 5 imagens mais recentes",
+      "selection": { "tagStatus": "tagged", "tagPrefixList": ["web-"], "countType": "imageCountMoreThan", "countNumber": 5 },
+      "action": { "type": "expire" }
+    },
+    {
+      "rulePriority": 3,
+      "description": "Imagens sem etiqueta (sobras de envios): apagar depois de 1 dia",
+      "selection": { "tagStatus": "untagged", "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 1 },
+      "action": { "type": "expire" }
+    }
+  ]
+}

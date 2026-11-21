@@ -1,0 +1,10 @@
+[Unit]
+Description=Backup diário do banco da Feira UBN (03:30 em Brasília)
+
+[Timer]
+OnCalendar=*-*-* 06:30:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

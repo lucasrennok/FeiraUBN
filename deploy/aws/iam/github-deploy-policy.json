@@ -8,15 +8,17 @@
       "Resource": "*"
     },
     {
-      "Sid": "EcrPushApiImage",
+      "Sid": "EcrPushImagesAndCleanup",
       "Effect": "Allow",
       "Action": [
         "ecr:BatchCheckLayerAvailability",
         "ecr:BatchGetImage",
         "ecr:CompleteLayerUpload",
         "ecr:GetDownloadUrlForLayer",
+        "ecr:GetLifecyclePolicy",
         "ecr:InitiateLayerUpload",
         "ecr:PutImage",
+        "ecr:PutLifecyclePolicy",
         "ecr:UploadLayerPart"
       ],
       "Resource": "arn:aws:ecr:sa-east-1:SEU_ACCOUNT_ID:repository/ubn-app-api"
