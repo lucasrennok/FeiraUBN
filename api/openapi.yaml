@@ -1,0 +1,535 @@
+openapi: 3.0.3
+info:
+  title: API do app Feira UBN
+  version: 0.1.0
+  description: >-
+    Usada pelo app Flutter (participante, empresa e organização). Também
+    alimenta os testes de segurança automatizados do CI (OWASP ZAP e
+    Schemathesis), que atacam cada rota descrita aqui. Toda rota nova da API
+    precisa entrar neste arquivo (o teste authz-matrix confere).
+servers:
+  - url: http://localhost:3001/api/v1
+security:
+  - bearer: []
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    companyId:
+      name: companyId
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+  responses:
+    ok: { description: Sucesso }
+    clientError: { description: "Erro do cliente: validação, permissão ou não encontrado" }
+  schemas:
+    Email: { type: string, format: email, maxLength: 254 }
+    Password: { type: string, minLength: 8, maxLength: 200 }
+    Cpf: { type: string, pattern: '^\d{3}\.?\d{3}\.?\d{3}-?\d{2}$', maxLength: 20 }
+    Cnpj: { type: string, pattern: '^\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}$' }
+    Ethnicity: { type: string, enum: [branca, preta, parda, amarela, indigena, nao_informar] }
+    Text200: { type: string, maxLength: 200, nullable: true }
+    Qr: { type: string, minLength: 1, maxLength: 200 }
+    ClientKey: { type: string, pattern: '^[A-Za-z0-9_\-:.]{8,80}$' }
+    Day: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
+    Format: { type: string, enum: [xlsx, csv] }
+    Credentials:
+      type: object
+      required: [password]
+      properties:
+        login: { type: string, maxLength: 254 }
+        email: { $ref: "#/components/schemas/Email" }
+        password: { type: string, minLength: 1, maxLength: 200 }
+    ParticipantSignup:
+      type: object
+      required: [name, email, password, phone, course, cpf, ethnicity, acceptTerms]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 200 }
+        email: { $ref: "#/components/schemas/Email" }
+        password: { $ref: "#/components/schemas/Password" }
+        phone: { type: string, minLength: 8, maxLength: 40 }
+        course: { type: string, minLength: 2, maxLength: 200 }
+        university: { $ref: "#/components/schemas/Text200" }
+        cpf: { $ref: "#/components/schemas/Cpf" }
+        ethnicity: { $ref: "#/components/schemas/Ethnicity" }
+        acceptTerms: { type: boolean, enum: [true] }
+    CompanySignup:
+      type: object
+      required: [companyName, cnpj, contactName, email, password, acceptTerms]
+      properties:
+        companyName: { type: string, minLength: 2, maxLength: 200 }
+        cnpj: { $ref: "#/components/schemas/Cnpj" }
+        contactName: { type: string, minLength: 2, maxLength: 200 }
+        email: { $ref: "#/components/schemas/Email" }
+        password: { $ref: "#/components/schemas/Password" }
+        contactPhone: { type: string, maxLength: 40, nullable: true }
+        website: { type: string, maxLength: 300, nullable: true }
+        description: { type: string, maxLength: 2000, nullable: true }
+        acceptTerms: { type: boolean, enum: [true] }
+    Scan:
+      type: object
+      required: [qr, clientKey]
+      properties:
+        qr: { $ref: "#/components/schemas/Qr" }
+        clientKey: { $ref: "#/components/schemas/ClientKey" }
+        capturedAt: { type: string, format: date-time, nullable: true }
+        note: { type: string, maxLength: 1000, nullable: true }
+        rating: { type: integer, minimum: 1, maximum: 5, nullable: true }
+        gate: { type: string, maxLength: 60, nullable: true }
+    Mission:
+      type: object
+      properties:
+        title: { type: string, minLength: 2, maxLength: 120 }
+        description: { type: string, maxLength: 1000, nullable: true }
+        type: { type: string, enum: [stands_visited, specific_stands, checkin_days] }
+        target: { type: integer, minimum: 1, maximum: 500 }
+        companyIds: { type: array, items: { type: integer, minimum: 1 }, maxItems: 200 }
+        reward: { type: string, maxLength: 200, nullable: true }
+        active: { type: boolean }
+        sortOrder: { type: integer, minimum: 0, maximum: 1000 }
+    CompanyEdit:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 200 }
+        cnpj: { $ref: "#/components/schemas/Cnpj" }
+        description: { type: string, maxLength: 2000, nullable: true }
+        website: { type: string, maxLength: 300, nullable: true }
+        location: { type: string, maxLength: 120, nullable: true }
+        tier: { type: string, enum: [master, jornada, encontro], nullable: true }
+        fairMonitorToken: { type: string, pattern: "^[a-f0-9]{16,64}$", nullable: true }
+        mapX: { type: number, minimum: 0, maximum: 1, nullable: true }
+        mapY: { type: number, minimum: 0, maximum: 1, nullable: true }
+    Login:
+      type: object
+      required: [email, password]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+        password: { $ref: "#/components/schemas/Password" }
+        name: { type: string, maxLength: 200 }
+
+paths:
+  # ── Público ──────────────────────────────────────────────────────────────
+  /auth/terms:
+    get:
+      security: []
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /auth/login:
+    post:
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Credentials" } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "401": { $ref: "#/components/responses/clientError" } }
+  /auth/register/participant:
+    post:
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ParticipantSignup" } } } }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /auth/register/company:
+    post:
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CompanySignup" } } } }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /auth/logout:
+    post:
+      responses: { "204": { $ref: "#/components/responses/ok" } }
+  /companies:
+    get:
+      security: []
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /companies/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      security: []
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+
+  # ── Qualquer conta logada ────────────────────────────────────────────────
+  /me:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/terms:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/terms/accept:
+    post:
+      requestBody:
+        required: true
+        content:
+          { application/json: { schema: { type: object, required: [version], properties: { version: { type: string, maxLength: 20 } } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /me/password:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties: { currentPassword: { type: string }, newPassword: { $ref: "#/components/schemas/Password" } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /event/map:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+
+  # ── Participante ─────────────────────────────────────────────────────────
+  /me/complete-profile:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ethnicity, course, phone]
+              properties:
+                ethnicity: { $ref: "#/components/schemas/Ethnicity" }
+                course: { type: string, minLength: 2, maxLength: 200 }
+                phone: { type: string, minLength: 8, maxLength: 40 }
+                cpf: { $ref: "#/components/schemas/Cpf" }
+                university: { $ref: "#/components/schemas/Text200" }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /me/profile:
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: { type: string, minLength: 8, maxLength: 40 }
+                course: { type: string, minLength: 2, maxLength: 200 }
+                university: { $ref: "#/components/schemas/Text200" }
+                linkedinUrl: { type: string, maxLength: 300, nullable: true }
+                ethnicity: { $ref: "#/components/schemas/Ethnicity" }
+                cpf: { $ref: "#/components/schemas/Cpf" }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /me/qr:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/qr/file:
+    get:
+      parameters: [{ name: format, in: query, schema: { type: string, enum: [png, pdf] } }]
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/qr/rotate:
+    post:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/activity:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/stands:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /me/stands/{companyId}:
+    parameters: [{ $ref: "#/components/parameters/companyId" }]
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              { type: object, properties: { note: { type: string, maxLength: 1000, nullable: true }, wantToVisit: { type: boolean } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /me/missions:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+
+  # ── Empresa aprovada ─────────────────────────────────────────────────────
+  /company/profile:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string, maxLength: 2000, nullable: true }
+                website: { type: string, maxLength: 300, nullable: true }
+                contactPhone: { type: string, maxLength: 40, nullable: true }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /company/scans:
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Scan" } } } }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /company/interests:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /company/interests/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                {
+                  note: { type: string, maxLength: 1000, nullable: true },
+                  rating: { type: integer, minimum: 1, maximum: 5, nullable: true },
+                }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+    delete:
+      responses: { "204": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /company/members:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, jobTitle, email, username, password, acceptTerms]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 200 }
+                jobTitle: { type: string, minLength: 2, maxLength: 120 }
+                email: { $ref: "#/components/schemas/Email" }
+                username: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,39}$" }
+                password: { $ref: "#/components/schemas/Password" }
+                acceptTerms: { type: boolean, enum: [true] }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /company/members/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 2, maxLength: 200 }
+                jobTitle: { type: string, minLength: 2, maxLength: 120 }
+                username: { type: string, pattern: "^[a-z0-9][a-z0-9._-]{2,39}$" }
+                status: { type: string, enum: [active, disabled] }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /company/members/{id}/password:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { type: object, required: [password], properties: { password: { $ref: "#/components/schemas/Password" } } } },
+          }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /company/raffles:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, count]
+              properties:
+                title: { type: string, minLength: 2, maxLength: 120 }
+                prize: { type: string, maxLength: 200, nullable: true }
+                count: { type: integer, minimum: 1, maximum: 50 }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /company/exports:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format]
+              properties: { format: { $ref: "#/components/schemas/Format" }, dataset: { type: string, enum: [interests, participants] } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+
+  # ── Organização (staff) ──────────────────────────────────────────────────
+  /staff/companies:
+    get:
+      parameters: [{ name: status, in: query, schema: { type: string, enum: [pending, approved, rejected] } }]
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CompanyEdit"
+                - type: object
+                  required: [name]
+                  properties:
+                    contactName: { $ref: "#/components/schemas/Text200" }
+                    contactEmail: { type: string, format: email, nullable: true }
+                    contactPhone: { type: string, maxLength: 40, nullable: true }
+                    account: { $ref: "#/components/schemas/Login" }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/companies/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CompanyEdit" } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /staff/companies/{id}/approve:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string, maxLength: 1000, nullable: true } } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /staff/companies/{id}/reject:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      requestBody:
+        required: true
+        content:
+          {
+            application/json:
+              { schema: { type: object, required: [note], properties: { note: { type: string, minLength: 3, maxLength: 1000 } } } },
+          }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /staff/companies/mailing-access:
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyIds]
+              properties: { companyIds: { type: array, maxItems: 1000, items: { type: integer, minimum: 1 } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/companies/{id}/accounts:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Login" } } } }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/accounts:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name]
+              properties:
+                email: { $ref: "#/components/schemas/Email" }
+                password: { $ref: "#/components/schemas/Password" }
+                name: { type: string, minLength: 2, maxLength: 200 }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/checkins:
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Scan" } } } }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/event-days:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days:
+                  type: array
+                  maxItems: 31
+                  items:
+                    type: object
+                    required: [day]
+                    properties: { day: { $ref: "#/components/schemas/Day" }, label: { type: string, maxLength: 80, nullable: true } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/dashboard:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /staff/dashboard/hourly:
+    get:
+      parameters: [{ name: day, in: query, required: true, schema: { $ref: "#/components/schemas/Day" } }]
+      responses: { "200": { $ref: "#/components/responses/ok" }, "400": { $ref: "#/components/responses/clientError" } }
+  /staff/absent:
+    get:
+      parameters:
+        - { name: day, in: query, schema: { $ref: "#/components/schemas/Day" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /staff/participants:
+    get:
+      parameters: [{ name: q, in: query, schema: { type: string, maxLength: 100 } }]
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+  /staff/event-map:
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [imageUrl], properties: { imageUrl: { type: string, maxLength: 500, nullable: true } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/missions:
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
+    post:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Mission" } } } }
+      responses: { "201": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/missions/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch:
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Mission" } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+    delete:
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /staff/missions/{id}/completions:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get:
+      responses: { "200": { $ref: "#/components/responses/ok" }, "404": { $ref: "#/components/responses/clientError" } }
+  /staff/rewards/lookup:
+    post:
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [qr], properties: { qr: { $ref: "#/components/schemas/Qr" } } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/missions/{id}/redeem:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post:
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [qr], properties: { qr: { $ref: "#/components/schemas/Qr" } } } } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/exports:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dataset, format]
+              properties: { dataset: { type: string, enum: [participants, interests] }, format: { $ref: "#/components/schemas/Format" } }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "4XX": { $ref: "#/components/responses/clientError" } }
+  /staff/integrations/roster/import:
+    post:
+      requestBody:
+        content:
+          {
+            application/json: { schema: { type: object, properties: { source: { type: string, enum: [fair-monitor-sqlite, bigquery] } } } },
+          }
+      responses: { "200": { $ref: "#/components/responses/ok" }, "409": { $ref: "#/components/responses/clientError" } }
+  /staff/integrations/fair-monitor/import-stands:
+    post:
+      responses: { "200": { $ref: "#/components/responses/ok" }, "409": { $ref: "#/components/responses/clientError" } }
+  /staff/integrations/fair-monitor/retry:
+    post:
+      responses: { "200": { $ref: "#/components/responses/ok" } }
