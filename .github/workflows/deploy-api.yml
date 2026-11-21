@@ -1,42 +1,62 @@
-# Deploy da API na AWS.
+# Deploy na AWS: API e/ou site (app Flutter para web), no mesmo domínio.
 #
-# Normalmente é chamado pelo CI/CD (ci.yml) depois que TODAS as verificações
-# passam, num push na master que mexe em api/ ou deploy/aws/. Também dá para
-# rodar à mão (Actions → Deploy API → Run workflow): aí ele testa a API antes.
+# Normalmente é chamado pelo CI/CD (ci.yml) depois que todas as verificações
+# passam, e publica só o que mudou. Também dá para rodar à mão
+# (Actions → Deploy → Run workflow), escolhendo API e/ou site; aí ele testa a
+# API antes. O PRIMEIRO deploy deve ser manual, com os dois marcados.
 #
-#  1. Gera a imagem Docker da API.
-#  2. Trivy: procura vulnerabilidades na imagem. Crítica com correção disponível
-#     bloqueia o deploy; as altas aparecem no relatório.
-#  3. Entra na AWS SEM chave de acesso guardada (OIDC: o GitHub prova quem é
-#     e assume um papel IAM com permissão mínima) e envia a imagem ao ECR.
-#  4. Manda a EC2 atualizar via SSM Run Command (sem SSH, sem porta 22 aberta).
-#  5. Confere https://DOMINIO/health.
+#  1. Site: compila o app Flutter para web e monta a imagem "Caddy + site".
+#  2. API: monta a imagem Docker, reaproveitando camadas em cache (build rápido).
+#  3. Trivy: vulnerabilidades críticas com correção bloqueiam o deploy.
+#  4. Entra na AWS SEM chave guardada (OIDC) e envia as imagens ao ECR, com a
+#     etiqueta api-<commit> / web-<commit>. A regra de ciclo de vida do ECR
+#     mantém só as 5 últimas de cada (deploy/aws/ecr-lifecycle-policy.json).
+#  5. Manda a EC2 atualizar via SSM Run Command (sem SSH, porta 22 fechada):
+#     copia compose, Caddyfile e o backup no S3, troca as imagens e reinicia.
+#  6. Confere https://DOMINIO/health (API) e https://DOMINIO/ (site).
 #
 # Configuração (Settings → Secrets and variables → Actions → Variables):
 #   AWS_REGION            ex.: sa-east-1
 #   AWS_DEPLOY_ROLE_ARN   ex.: arn:aws:iam::123456789012:role/ubn-github-deploy
 #   EC2_INSTANCE_ID       ex.: i-0abc123...
-#   API_DOMAIN            ex.: api.feiraubn.org
-name: Deploy API
+#   API_DOMAIN            ex.: feira.seu-dominio.org (site e API)
+name: Deploy
 
 on:
   workflow_call:
+    inputs:
+      api:
+        type: boolean
+        default: true
+      web:
+        type: boolean
+        default: true
   workflow_dispatch:
+    inputs:
+      api:
+        description: Publicar a API
+        type: boolean
+        default: true
+      web:
+        description: Publicar o site (app Flutter para web)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-api
+  group: deploy
   cancel-in-progress: false
 
 env:
   ECR_REPOSITORY: ubn-app-api
+  FLUTTER_VERSION: "3.47.3" # a mesma do ci.yml
 
 jobs:
   test:
     name: Testes da API (só no deploy manual)
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.api
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -55,10 +75,36 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  web:
+    name: Site (Flutter web)
+    if: inputs.web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      # Sem API_URL: no navegador o app usa o próprio domínio (https://DOMINIO/api/v1).
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site-web
+          path: mobile/build/web/
+          retention-days: 1
+
   deploy:
-    name: Imagem, varredura e deploy
-    needs: test
-    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    name: Imagens, varredura e deploy
+    needs: [test, web]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && (inputs.api || inputs.web) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
@@ -70,12 +116,36 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build da imagem
-        run: docker build -t ubn-api:candidate api
+      - name: Etiqueta das imagens
+        id: tag
+        run: echo "sha=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
 
-      # trivy-action fixado num commit posterior ao incidente de março/2026
-      # (tags antigas da action foram sequestradas; veja GHSA-69fq-xp46-6x23).
-      - name: Trivy (vulnerabilidades na imagem)
+      # ── Build ─────────────────────────────────────────────────────────────
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        if: inputs.api
+      - name: Build da API (com cache das camadas)
+        if: inputs.api
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: api
+          load: true
+          tags: ubn-api:candidate
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: inputs.web
+        with:
+          name: site-web
+          path: site
+      - name: Build do site (Caddy + app web)
+        if: inputs.web
+        run: docker build -t ubn-web:candidate -f deploy/web/Dockerfile site
+
+      # ── Varredura (trivy-action fixado num commit posterior ao incidente de
+      #    março/2026; veja GHSA-69fq-xp46-6x23) ───────────────────────────────
+      - name: Trivy (imagem da API)
+        if: inputs.api
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.70.0
@@ -84,7 +154,18 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
+      - name: Trivy (imagem do site)
+        if: inputs.web
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          image-ref: ubn-web:candidate
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
 
+      # ── Envio ao ECR ──────────────────────────────────────────────────────
       - name: Entrar na AWS (OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
@@ -95,43 +176,73 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
 
-      - name: Envio da imagem ao ECR
+      - name: Envio das imagens
         id: image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SHA: ${{ steps.tag.outputs.sha }}
+          DO_API: ${{ inputs.api }}
+          DO_WEB: ${{ inputs.web }}
         run: |
-          IMAGE="$REGISTRY/$ECR_REPOSITORY:${GITHUB_SHA::12}"
-          docker tag ubn-api:candidate "$IMAGE"
-          docker push "$IMAGE"
-          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "registry=$REGISTRY" >> "$GITHUB_OUTPUT"
+          if [ "$DO_API" = "true" ]; then
+            docker tag ubn-api:candidate "$REGISTRY/$ECR_REPOSITORY:api-$SHA"
+            docker push "$REGISTRY/$ECR_REPOSITORY:api-$SHA"
+            echo "api=$REGISTRY/$ECR_REPOSITORY:api-$SHA" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$DO_WEB" = "true" ]; then
+            docker tag ubn-web:candidate "$REGISTRY/$ECR_REPOSITORY:web-$SHA"
+            docker push "$REGISTRY/$ECR_REPOSITORY:web-$SHA"
+            echo "web=$REGISTRY/$ECR_REPOSITORY:web-$SHA" >> "$GITHUB_OUTPUT"
+          fi
 
+      - name: Regra do ECR (manter só as 5 últimas imagens de cada)
+        run: |
+          aws ecr put-lifecycle-policy --repository-name "$ECR_REPOSITORY" \
+            --lifecycle-policy-text file://deploy/aws/ecr-lifecycle-policy.json --query repositoryName --output text
+
+      # ── Atualizar a EC2 ───────────────────────────────────────────────────
       - name: Atualizar a EC2 (SSM Run Command)
         env:
-          IMAGE: ${{ steps.image.outputs.image }}
+          API_IMAGE: ${{ steps.image.outputs.api }}
+          WEB_IMAGE: ${{ steps.image.outputs.web }}
           REGISTRY: ${{ steps.image.outputs.registry }}
           REGION: ${{ vars.AWS_REGION }}
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
         run: |
-          COMPOSE_B64=$(base64 -w0 deploy/aws/docker-compose.prod.yml)
-          CADDY_B64=$(base64 -w0 deploy/aws/Caddyfile)
+          b64() { base64 -w0 "$1"; }
           jq -n \
-            --arg compose "$COMPOSE_B64" --arg caddy "$CADDY_B64" \
-            --arg image "$IMAGE" --arg registry "$REGISTRY" --arg region "$REGION" \
-            '{commands: [
+            --arg compose "$(b64 deploy/aws/docker-compose.prod.yml)" \
+            --arg caddy "$(b64 deploy/aws/Caddyfile)" \
+            --arg backup "$(b64 deploy/aws/backup.sh)" \
+            --arg svc "$(b64 deploy/aws/ubn-backup.service)" \
+            --arg timer "$(b64 deploy/aws/ubn-backup.timer)" \
+            --arg api "$API_IMAGE" --arg web "$WEB_IMAGE" \
+            --arg registry "$REGISTRY" --arg region "$REGION" \
+            '{commands: ([
               "set -eu",
               "cd /opt/ubn",
               "test -f .env || { echo \"FALTA /opt/ubn/.env (veja DEPLOY.md)\"; exit 1; }",
               ("echo " + $compose + " | base64 -d > docker-compose.yml"),
               ("echo " + $caddy + " | base64 -d > Caddyfile"),
+              ("echo " + $backup + " | base64 -d > backup.sh && chmod 750 backup.sh"),
+              ("echo " + $svc + " | base64 -d > /etc/systemd/system/ubn-backup.service"),
+              ("echo " + $timer + " | base64 -d > /etc/systemd/system/ubn-backup.timer"),
+              "systemctl daemon-reload && systemctl enable --now ubn-backup.timer",
+              "touch images.env && chmod 600 images.env"
+            ]
+            + (if $api != "" then ["sed -i \"/^API_IMAGE=/d\" images.env", ("echo API_IMAGE=" + $api + " >> images.env")] else [] end)
+            + (if $web != "" then ["sed -i \"/^WEB_IMAGE=/d\" images.env", ("echo WEB_IMAGE=" + $web + " >> images.env")] else [] end)
+            + [
+              "grep -q \"^API_IMAGE=\" images.env || { echo \"Sem imagem da API ainda: rode o primeiro deploy à mão com API e site.\"; exit 1; }",
               ("aws ecr get-login-password --region " + $region + " | docker login --username AWS --password-stdin " + $registry),
-              ("export API_IMAGE=" + $image),
-              "docker compose pull api caddy",
-              "docker compose up -d --remove-orphans api caddy",
+              "set -a && . ./images.env && set +a",
+              "docker compose pull",
+              "docker compose up -d --remove-orphans",
               "docker image prune -af --filter until=72h || true",
               "sleep 15",
               "docker compose ps"
-            ]}' > params.json
+            ])}' > params.json
 
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
@@ -153,12 +264,18 @@ jobs:
             --query '{Status:Status,Saida:StandardOutputContent,Erro:StandardErrorContent}' --output json
           test "$STATUS" = "Success"
 
-      - name: Conferir /health
+      - name: Conferir a API e o site
         env:
           DOMAIN: ${{ vars.API_DOMAIN }}
+          DO_WEB: ${{ inputs.web }}
         run: |
+          ok=0
           for _ in $(seq 1 12); do
-            if curl -fsS "https://$DOMAIN/health"; then echo; echo "API no ar"; exit 0; fi
+            if curl -fsS "https://$DOMAIN/health"; then ok=1; break; fi
             sleep 10
           done
-          echo "A API não respondeu em https://$DOMAIN/health"; exit 1
+          [ "$ok" = 1 ] || { echo "A API não respondeu em https://$DOMAIN/health"; exit 1; }
+          echo; echo "API no ar"
+          if [ "$DO_WEB" = "true" ]; then
+            curl -fsS -o /dev/null "https://$DOMAIN/" && echo "Site no ar: https://$DOMAIN/"
+          fi

@@ -2,13 +2,16 @@
 # e quando você pede (Actions → CI/CD → Run workflow).
 #
 #   Qualidade ─┐
-#   API ───────┤
-#   App ───────┼──► Deploy da API na AWS (só push na master que mexe em api/ ou deploy/aws/)
+#   API* ──────┤
+#   App* ──────┼──► Deploy na AWS: API e/ou site (só push na master)
 #   SAST ──────┤
 #   Segredos ──┤
 #   Dependências┘
 #
-# O deploy só acontece se TODOS os jobs acima passarem. O APK continua manual.
+# * Só rodam quando a parte deles muda (job "changes"): mudar só o app não
+#   roda os testes da API, e vice-versa. Economiza minutos do Actions.
+# O deploy só acontece se TODOS os jobs que rodaram passarem, e só publica o
+# que mudou (API, site ou os dois). O APK continua manual.
 # Os testes de segurança mais pesados (DAST, imagem Docker, mutation testing)
 # ficam em security.yml, toda semana ou sob demanda.
 name: CI/CD
@@ -27,9 +30,11 @@ on:
 permissions:
   contents: read
 
+# Push novo cancela a execução anterior ainda rodando (pull request e outras
+# branches). Na master não cancela, para não interromper um deploy no meio.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/master' }}
 
 # Mesma versão do Flutter usada para gerar mobile/pubspec.lock. O
 # --enforce-lockfile exige isso: o Flutter fixa a versão de alguns pacotes
@@ -42,6 +47,39 @@ env:
   HUSKY: "0" # hooks de git só na máquina de quem desenvolve
 
 jobs:
+  # ── O que mudou? Decide quais jobs e qual deploy rodam ───────────────────
+  changes:
+    name: O que mudou?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.diff.outputs.api }}
+      mobile: ${{ steps.diff.outputs.mobile }}
+      deploy_api: ${{ steps.diff.outputs.deploy_api }}
+      deploy_web: ${{ steps.diff.outputs.deploy_web }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          all() { for k in api mobile deploy_api deploy_web; do echo "$k=true" >> "$GITHUB_OUTPUT"; done; }
+          if [ "$EVENT" = "pull_request" ]; then FROM="$BASE"
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then FROM="$BEFORE"
+          else echo "Execução manual ou branch nova: roda tudo."; all; exit 0; fi
+          files=$(git diff --name-only "$FROM" "$GITHUB_SHA")
+          echo "$files"
+          has() { if echo "$files" | grep -qE "$1"; then echo "$2=true"; else echo "$2=false"; fi >> "$GITHUB_OUTPUT"; }
+          has '^(api/|\.github/|package(-lock)?\.json$)' api
+          has '^(mobile/|\.github/)' mobile
+          has '^(api/|deploy/aws/|\.github/workflows/(ci|deploy-api)\.yml$)' deploy_api
+          has '^(mobile/|deploy/web/|deploy/aws/Caddyfile$|\.github/workflows/(ci|deploy-api)\.yml$)' deploy_web
+
   # ── Qualidade: formatação, lint e padrão de commits ──────────────────────
   quality:
     name: Qualidade (Prettier, ESLint, commitlint)
@@ -82,6 +120,8 @@ jobs:
   # ── API: testes em SQLite (com cobertura mínima) e PostgreSQL ────────────
   api:
     name: API (testes + cobertura)
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -131,6 +171,8 @@ jobs:
   # ── App Flutter: formatação, análise, testes e cobertura ─────────────────
   mobile:
     name: App Flutter (format, analyze, test)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -175,10 +217,15 @@ jobs:
       - run: pip install semgrep==1.186.0 zizmor==1.32.0 actionlint-py==1.7.12.25
       - name: Semgrep (vulnerabilidades no código da API, segredos, Docker)
         run: bash .github/scripts/semgrep.sh
-      - name: hadolint (boas práticas do Dockerfile)
+      - name: hadolint (boas práticas do Dockerfile da API)
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: api/Dockerfile
+          config: .hadolint.yaml
+      - name: hadolint (Dockerfile do site)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: deploy/web/Dockerfile
           config: .hadolint.yaml
       - name: actionlint (erros nos workflows)
         run: actionlint
@@ -227,38 +274,23 @@ jobs:
             --lockfile=mobile/pubspec.lock
 
   # ── CD: deploy da API (só depois de tudo verde) ──────────────────────────
-  changes:
-    name: Mudou a API?
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      api: ${{ steps.diff.outputs.api }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: diff
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [ -z "$BEFORE" ] || echo "$BEFORE" | grep -qE '^0+$'; then echo "api=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -qE '^(api/|deploy/aws/|\.github/workflows/(ci|deploy-api)\.yml)'; then
-            echo "api=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "api=false" >> "$GITHUB_OUTPUT"
-          fi
-
   deploy:
-    name: Deploy da API (AWS)
-    needs: [quality, api, mobile, sast, secrets, dependencies, changes]
-    # Sem a AWS configurada (variável AWS_DEPLOY_ROLE_ARN), o deploy é pulado.
-    if: needs.changes.outputs.api == 'true' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    name: Deploy na AWS
+    needs: [changes, quality, api, mobile, sast, secrets, dependencies]
+    # Só push na master, com tudo verde (jobs pulados por não terem mudança
+    # contam como ok) e com a AWS configurada (variável AWS_DEPLOY_ROLE_ARN).
+    if: >-
+      ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/master'
+      && vars.AWS_DEPLOY_ROLE_ARN != ''
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && (needs.changes.outputs.deploy_api == 'true' || needs.changes.outputs.deploy_web == 'true') }}
     permissions:
       id-token: write # OIDC com a AWS
       contents: read
     uses: ./.github/workflows/deploy-api.yml
+    with:
+      api: ${{ needs.changes.outputs.deploy_api == 'true' }}
+      web: ${{ needs.changes.outputs.deploy_web == 'true' }}
 
   # ── APK do app (manual) ──────────────────────────────────────────────────
   apk:
