@@ -1,9 +1,14 @@
-# Deploy da API na AWS a cada push na master que mexa em api/ ou deploy/aws/.
+# Deploy da API na AWS.
 #
-#  1. Testa a API.
-#  2. Entra na AWS SEM chave de acesso guardada (OIDC: o GitHub prova quem é
-#     e assume um papel IAM com permissão mínima).
-#  3. Gera a imagem Docker e envia ao ECR (tag = SHA do commit).
+# Normalmente é chamado pelo CI/CD (ci.yml) depois que TODAS as verificações
+# passam, num push na master que mexe em api/ ou deploy/aws/. Também dá para
+# rodar à mão (Actions → Deploy API → Run workflow): aí ele testa a API antes.
+#
+#  1. Gera a imagem Docker da API.
+#  2. Trivy: procura vulnerabilidades na imagem. Crítica com correção disponível
+#     bloqueia o deploy; as altas aparecem no relatório.
+#  3. Entra na AWS SEM chave de acesso guardada (OIDC: o GitHub prova quem é
+#     e assume um papel IAM com permissão mínima) e envia a imagem ao ECR.
 #  4. Manda a EC2 atualizar via SSM Run Command (sem SSH, sem porta 22 aberta).
 #  5. Confere https://DOMINIO/health.
 #
@@ -12,19 +17,13 @@
 #   AWS_DEPLOY_ROLE_ARN   ex.: arn:aws:iam::123456789012:role/ubn-github-deploy
 #   EC2_INSTANCE_ID       ex.: i-0abc123...
 #   API_DOMAIN            ex.: api.feiraubn.org
-name: Deploy API (AWS)
+name: Deploy API
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "api/**"
-      - "deploy/aws/**"
-      - ".github/workflows/deploy-api.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
-  id-token: write   # necessário para o OIDC com a AWS
   contents: read
 
 concurrency:
@@ -36,26 +35,55 @@ env:
 
 jobs:
   test:
+    name: Testes da API (só no deploy manual)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: api/package-lock.json
       - run: npm ci --ignore-scripts && npm rebuild sqlite3
+      - run: npm run lint
       - run: npm test
 
   deploy:
+    name: Imagem, varredura e deploy
     needs: test
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     environment: production
+    permissions:
+      id-token: write # só este job fala com a AWS (OIDC)
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Build da imagem
+        run: docker build -t ubn-api:candidate api
+
+      # trivy-action fixado num commit posterior ao incidente de março/2026
+      # (tags antigas da action foram sequestradas; veja GHSA-69fq-xp46-6x23).
+      - name: Trivy (vulnerabilidades na imagem)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          image-ref: ubn-api:candidate
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
 
       - name: Entrar na AWS (OIDC)
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
@@ -67,13 +95,13 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
 
-      - name: Build e push da imagem
+      - name: Envio da imagem ao ECR
         id: image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
           IMAGE="$REGISTRY/$ECR_REPOSITORY:${GITHUB_SHA::12}"
-          docker build -t "$IMAGE" api
+          docker tag ubn-api:candidate "$IMAGE"
           docker push "$IMAGE"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "registry=$REGISTRY" >> "$GITHUB_OUTPUT"
@@ -115,7 +143,7 @@ jobs:
 
           # Espera até 10 min (o primeiro deploy baixa as imagens e demora mais).
           STATUS=Pending
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             sleep 10
             STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
               --query Status --output text 2>/dev/null || echo Pending)
@@ -129,7 +157,7 @@ jobs:
         env:
           DOMAIN: ${{ vars.API_DOMAIN }}
         run: |
-          for i in $(seq 1 12); do
+          for _ in $(seq 1 12); do
             if curl -fsS "https://$DOMAIN/health"; then echo; echo "API no ar"; exit 0; fi
             sleep 10
           done

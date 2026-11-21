@@ -1,18 +1,35 @@
-# Roda em todo push na master e em pull request:
-#  - API: testes em SQLite e em PostgreSQL 16
-#  - App: flutter analyze + flutter test
-# O APK (demorado e pesado) só é gerado quando você pede:
-#   Actions → CI → Run workflow. Fica para baixar por 3 dias.
-name: CI
+# Pipeline principal (CI + CD). Roda em todo push na master, em pull request
+# e quando você pede (Actions → CI/CD → Run workflow).
+#
+#   Qualidade ─┐
+#   API ───────┤
+#   App ───────┼──► Deploy da API na AWS (só push na master que mexe em api/ ou deploy/aws/)
+#   SAST ──────┤
+#   Segredos ──┤
+#   Dependências┘
+#
+# O deploy só acontece se TODOS os jobs acima passarem. O APK continua manual.
+# Os testes de segurança mais pesados (DAST, imagem Docker, mutation testing)
+# ficam em security.yml, toda semana ou sob demanda.
+name: CI/CD
 
 on:
   push:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      apk:
+        description: Gerar o APK do app (fica 3 dias para baixar)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Mesma versão do Flutter usada para gerar mobile/pubspec.lock. O
 # --enforce-lockfile exige isso: o Flutter fixa a versão de alguns pacotes
@@ -21,11 +38,52 @@ permissions:
 # pubspec.lock e troque a versão aqui (veja com `flutter --version`).
 env:
   FLUTTER_VERSION: "3.47.3"
+  NODE_VERSION: "22"
+  HUSKY: "0" # hooks de git só na máquina de quem desenvolve
 
 jobs:
-  api:
-    name: API (SQLite + PostgreSQL)
+  # ── Qualidade: formatação, lint e padrão de commits ──────────────────────
+  quality:
+    name: Qualidade (Prettier, ESLint, commitlint)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            api/package-lock.json
+      - run: npm ci
+      - run: npm ci --ignore-scripts
+        working-directory: api
+      - name: Formatação (Prettier)
+        run: npx prettier --check .
+      - name: Lint (ESLint + regras de segurança)
+        run: npm run lint
+        working-directory: api
+      - name: Mensagens de commit (Conventional Commits)
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then FROM="$BASE"
+          elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then FROM="$BEFORE"
+          else echo "Nada para conferir neste evento."; exit 0; fi
+          npx commitlint --from "$FROM" --to "$HEAD" --verbose
+
+  # ── API: testes em SQLite (com cobertura mínima) e PostgreSQL ────────────
+  api:
+    name: API (testes + cobertura)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: api
@@ -43,49 +101,180 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: api/package-lock.json
       - run: npm ci --ignore-scripts && npm rebuild sqlite3
-      - name: Testes (SQLite)
-        run: npm test
-      - name: Testes (PostgreSQL)
+      - name: Testes + cobertura (SQLite) — mínimo 90% linhas, 80% ramos, 85% funções
+        run: npm run test:coverage
+        env:
+          FC_RUNS: "1000" # testes de propriedade com mais casos no CI
+      - name: Resumo da cobertura
+        if: always()
+        run: bash ../.github/scripts/coverage-summary.sh lcov.info API
+      - name: Testes (PostgreSQL 16)
         run: npm test
         env:
           TEST_DATABASE_URL: postgres://ubn:ubn@localhost:5432/ubn_test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: cobertura-api
+          path: api/lcov.info
+          retention-days: 7
 
+  # ── App Flutter: formatação, análise, testes e cobertura ─────────────────
   mobile:
-    name: App Flutter (analyze + test)
+    name: App Flutter (format, analyze, test)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - run: flutter analyze
-      - run: flutter test
+      - name: Formatação (dart format, largura 120)
+        run: dart format --output=none --set-exit-if-changed lib test
+      - name: Análise estática (flutter_lints + regras extras)
+        run: flutter analyze
+      - name: Testes + cobertura
+        run: flutter test --coverage
+      - name: Resumo da cobertura
+        run: bash ../.github/scripts/coverage-summary.sh coverage/lcov.info "App Flutter"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cobertura-app
+          path: mobile/coverage/lcov.info
+          retention-days: 7
 
+  # ── SAST: código, Dockerfile e workflows ─────────────────────────────────
+  sast:
+    name: SAST (Semgrep, hadolint, actionlint, zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: pip install semgrep==1.186.0 zizmor==1.32.0 actionlint-py==1.7.12.25
+      - name: Semgrep (vulnerabilidades no código da API, segredos, Docker)
+        run: bash .github/scripts/semgrep.sh
+      - name: hadolint (boas práticas do Dockerfile)
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: api/Dockerfile
+          config: .hadolint.yaml
+      - name: actionlint (erros nos workflows)
+        run: actionlint
+      - name: zizmor (segurança dos workflows)
+        # Com o token, ele também confere ações com vulnerabilidade conhecida.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --min-severity medium .github/workflows
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: sast-semgrep
+          path: reports/semgrep.sarif
+          retention-days: 14
+
+  # ── Segredos vazados no código ou no histórico do git ────────────────────
+  secrets:
+    name: Segredos (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  # ── SCA: dependências com vulnerabilidade conhecida (npm e pub) ──────────
+  dependencies:
+    name: Dependências (osv-scanner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=api/package-lock.json
+            --lockfile=package-lock.json
+            --lockfile=mobile/pubspec.lock
+
+  # ── CD: deploy da API (só depois de tudo verde) ──────────────────────────
+  changes:
+    name: Mudou a API?
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.diff.outputs.api }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || echo "$BEFORE" | grep -qE '^0+$'; then echo "api=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -qE '^(api/|deploy/aws/|\.github/workflows/(ci|deploy-api)\.yml)'; then
+            echo "api=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "api=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy da API (AWS)
+    needs: [quality, api, mobile, sast, secrets, dependencies, changes]
+    # Sem a AWS configurada (variável AWS_DEPLOY_ROLE_ARN), o deploy é pulado.
+    if: needs.changes.outputs.api == 'true' && vars.AWS_DEPLOY_ROLE_ARN != ''
+    permissions:
+      id-token: write # OIDC com a AWS
+      contents: read
+    uses: ./.github/workflows/deploy-api.yml
+
+  # ── APK do app (manual) ──────────────────────────────────────────────────
   apk:
     name: Gerar APK (só manual)
-    # Só roda pelo botão "Run workflow" e depois que analyze/test passarem.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.apk
     needs: mobile
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: "17"
@@ -100,8 +289,10 @@ jobs:
           ALLOW_CLEARTEXT: "0"
       - name: Build do APK
         # API_URL vem de Settings → Secrets and variables → Actions → Variables.
-        run: flutter build apk --release --dart-define=API_URL=${{ vars.API_URL || 'https://api.exemplo.org/api/v1' }}
-      - uses: actions/upload-artifact@v4
+        env:
+          API_URL: ${{ vars.API_URL || 'https://api.exemplo.org/api/v1' }}
+        run: flutter build apk --release --dart-define=API_URL="$API_URL"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ubn-app-apk
           path: mobile/build/app/outputs/flutter-apk/app-release.apk

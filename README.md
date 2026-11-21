@@ -49,13 +49,16 @@ Sistema **separado** do `fair-monitor` (que continua intacto) com as funcionalid
 | Produção | **PostgreSQL** (recomendado: **Cloud SQL**, já que a UBN usa Google Cloud) | Na feira, dezenas de celulares (portarias e estandes) gravam ao mesmo tempo. O SQLite aceita um escritor por vez e fica preso a um arquivo numa VM. O Postgres tem concorrência real, backup gerenciado e réplicas. |
 | Não usar como banco do app | BigQuery | É um data warehouse: latência alta por consulta, cota de DML e sem chave única. Continua servindo como **fonte** dos inscritos e para análises depois do evento. |
 
-O ORM é o **Sequelize**: o mesmo código e as mesmas migrações rodam nos dois bancos. Trocar de banco é só trocar a `DATABASE_URL`. A suíte de testes roda em SQLite e em PostgreSQL 16 (40 testes passando em cada um).
+O ORM é o **Sequelize**: o mesmo código e as mesmas migrações rodam nos dois bancos. Trocar de banco é só trocar a `DATABASE_URL`. A suíte de testes roda em SQLite e em PostgreSQL 16 (mais de 120 testes passando em cada um).
 
 ## Rodar em localhost (Windows, PowerShell)
 
-Pré-requisitos: Node.js 20.12+ e Flutter 3.22+ (com Android Studio ou um celular Android).
+Pré-requisitos: Node.js 22+ e Flutter 3.47.3 (com Android Studio ou um celular Android).
 
 ```powershell
+# 0) Uma vez, na raiz do repositório: instala os hooks de git (Husky)
+npm install
+
 # 1) API
 cd api
 npm install
@@ -197,6 +200,35 @@ Nada no `fair-monitor` precisa ser alterado.
 | `POST /staff/integrations/...` | staff | importações e reenvio ao fair-monitor |
 
 As leituras (`/staff/checkins` e `/company/scans`) são **idempotentes** pelo `clientKey` gerado no celular. O app guarda leituras feitas sem internet e reenvia depois, sem duplicar.
+
+## Qualidade e segurança (DevSecOps)
+
+Tudo roda sozinho no GitHub Actions; o passo a passo de cada ferramenta está em [docs/CI-CD.pdf](docs/CI-CD.pdf).
+
+**Na sua máquina (hooks de git, depois do `npm install` na raiz):**
+- `pre-commit`: ESLint (com correção automática) e Prettier na API, `dart format` no app, só nos arquivos do commit. Erro de lint bloqueia o commit.
+- `commit-msg`: a mensagem precisa seguir o Conventional Commits (`feat(api): ...`, `fix: ...`).
+- `pre-push`: lint completo e testes da API. Em emergência, `git push --no-verify` (o CI roda tudo de novo).
+
+**Comandos úteis (em `api/`):**
+
+| Comando | O que faz |
+|---|---|
+| `npm run lint` · `npm run lint:fix` | ESLint (lógica, boas práticas de Node e regras de segurança) |
+| `npm test` | todos os testes (unidade, propriedade/fuzzing, permissões, fluxos) |
+| `npm run test:coverage` | testes + cobertura; falha abaixo de 90% das linhas, 80% dos ramos ou 85% das funções |
+| `npm run test:mutation` | mutation testing (Stryker); falha abaixo de 70% |
+| `npx prettier --write .` (na raiz) | formata JS, JSON e YAML |
+
+**No CI (`.github/workflows/`):**
+
+| Workflow | Quando | O que roda |
+|---|---|---|
+| `ci.yml` (CI/CD) | todo push e pull request | Prettier, ESLint, commitlint, testes + cobertura (SQLite e PostgreSQL), `dart format`/`flutter analyze`/`flutter test`, Semgrep, hadolint, actionlint, zizmor, gitleaks, osv-scanner; depois, o deploy |
+| `deploy-api.yml` | chamado pelo CI/CD ou à mão | build da imagem, Trivy, ECR, EC2 (SSM), `/health` |
+| `security.yml` | segunda-feira de madrugada ou à mão | DAST (Schemathesis + OWASP ZAP), Trivy (imagem e configuração), Stryker |
+
+Toda rota da API precisa estar em `api/openapi.yaml` e na matriz de permissões (`api/test/authz-matrix.test.js`): o teste falha se faltar.
 
 ## Produção (resumo)
 

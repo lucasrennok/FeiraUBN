@@ -1,0 +1,184 @@
+# Segurança "pesada", fora do caminho de cada push (para não gastar minutos
+# à toa): roda toda segunda-feira de madrugada e quando você pede
+# (Actions → Segurança → Run workflow).
+#
+#   - DAST: sobe a API de verdade (modo produção + PostgreSQL + seed) e ataca:
+#       Schemathesis → fuzzing de todas as rotas do openapi.yaml, logado como
+#                      cada tipo de usuário; falha se alguma resposta for 5xx.
+#       OWASP ZAP    → varredura ativa (injeção, cabeçalhos, exposição de
+#                      dados...); falha se houver alerta de risco ALTO.
+#   - Imagem e configuração: Trivy na imagem Docker e nos arquivos de
+#     infraestrutura (Dockerfile, docker-compose).
+#   - Mutation testing (Stryker): mede se os testes realmente pegam erros.
+name: Segurança
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # segunda-feira, 03:17 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security
+  cancel-in-progress: true
+
+jobs:
+  dast:
+    name: DAST (Schemathesis + OWASP ZAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ubn
+          POSTGRES_PASSWORD: ubn
+          POSTGRES_DB: ubn_dast
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ubn"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://ubn:ubn@localhost:5432/ubn_dast
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: npm ci --ignore-scripts && npm rebuild sqlite3
+      - run: pip install schemathesis==4.33.4
+
+      - name: Segredos só desta execução
+        working-directory: .
+        run: |
+          for name in QR_SECRET PII_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Dados de teste (seed)
+        run: node scripts/seed-dev.js
+        env:
+          NODE_ENV: development
+
+      - name: Subir a API (modo produção)
+        run: |
+          nohup node src/server.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fsS http://localhost:3001/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+        env:
+          NODE_ENV: production
+          DB_AUTO_MIGRATE: "1"
+          PORT: "3001"
+
+      - name: Entrar com as contas de teste
+        run: |
+          node scripts/dast/tokens.js http://localhost:3001/api/v1 > "$RUNNER_TEMP/tokens.env"
+          while IFS='=' read -r name value; do
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done < "$RUNNER_TEMP/tokens.env"
+
+      - name: Schemathesis (fuzzing de todas as rotas)
+        run: bash scripts/dast/schemathesis.sh http://localhost:3001/api/v1
+        env:
+          ST_MAX_EXAMPLES: "50"
+
+      - name: OWASP ZAP (varredura ativa da API)
+        run: |
+          mkdir -p reports
+          chmod a+w reports
+          docker run --rm --network host \
+            -v "$PWD:/zap/wrk:rw" \
+            -e ZAP_AUTH_HEADER=Authorization \
+            -e ZAP_AUTH_HEADER_VALUE="Bearer $DAST_TOKEN_STAFF" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi \
+              -O http://localhost:3001 -I \
+              -r reports/zap.html -J reports/zap.json
+      - name: Resultado do ZAP (falha só com risco alto)
+        run: python3 ../.github/scripts/zap-gate.py reports/zap.json
+
+      - name: Log da API
+        if: always()
+        run: tail -n 200 "$RUNNER_TEMP/api.log" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: dast-relatorios
+          path: api/reports/
+          retention-days: 14
+
+  image:
+    name: Imagem Docker e infraestrutura (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build da imagem
+        run: docker build -t ubn-api:scan api
+      # trivy-action fixado num commit posterior ao incidente de março/2026
+      # (tags antigas da action foram sequestradas; veja GHSA-69fq-xp46-6x23).
+      - name: Vulnerabilidades na imagem (falha com crítica ou alta corrigível)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          image-ref: ubn-api:scan
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Configuração (Dockerfile, docker-compose)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          format: table
+
+  mutation:
+    name: Mutation testing (Stryker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci --ignore-scripts && npm rebuild sqlite3
+      - name: Stryker (nota mínima 70%)
+        run: npm run test:mutation
+        env:
+          FC_RUNS: "100"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: mutation-relatorio
+          path: api/reports/mutation/
+          retention-days: 14

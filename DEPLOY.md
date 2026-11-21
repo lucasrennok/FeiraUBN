@@ -1,9 +1,11 @@
 # Deploy: GitHub + AWS
 
-Depois de configurado, todo `git push` na `master` faz duas coisas sozinho:
+Depois de configurado, todo `git push` na `master` roda o pipeline **CI/CD** (`.github/workflows/ci.yml`):
 
-- **CI:** roda os testes da API (SQLite e PostgreSQL) e compila o app Flutter (analyze, test e o APK para baixar).
-- **Deploy:** gera a imagem Docker da API e a coloca no ar na AWS.
+- **CI:** formatação e lint, testes da API (SQLite e PostgreSQL) com cobertura mínima, testes do app Flutter, análise de segurança do código (Semgrep), dos workflows (zizmor, actionlint), do Dockerfile (hadolint), segredos (gitleaks) e dependências vulneráveis (osv-scanner).
+- **CD:** se **tudo** passar e o push mexer em `api/` ou `deploy/aws/`, gera a imagem Docker, procura vulnerabilidades nela (Trivy) e coloca no ar na AWS.
+
+Toda segunda-feira (ou quando você pedir) o workflow **Segurança** roda o DAST (Schemathesis e OWASP ZAP atacando a API de verdade), o Trivy na imagem e na configuração e o mutation testing (Stryker). O documento `docs/CI-CD.pdf` explica cada ferramenta.
 
 ```
 GitHub (push na master)
@@ -38,10 +40,10 @@ App Flutter (APK) ── https://api.seu-dominio ──┘
    git push -u origin master
    ```
 
-3. Em **Actions**, o workflow **CI** já roda.
-   - Se ele ficar verde, a API foi testada e o app Flutter compilou.
-   - O APK aparece em **Actions → CI → (execução) → Artifacts → ubn-app-apk**.
-   - O workflow **Deploy API** vai falhar até você terminar a Parte 2. Isso é esperado.
+3. Em **Actions**, o workflow **CI/CD** já roda.
+   - Se ele ficar verde, o código passou em todas as verificações.
+   - O APK é gerado só quando você pede: **Actions → CI/CD → Run workflow** (opção "Gerar o APK"); ele aparece em **Artifacts → ubn-app-apk**.
+   - O job **Deploy da API** fica pulado até você terminar a Parte 2 e criar a variável `AWS_DEPLOY_ROLE_ARN`. Isso é esperado.
 
 ---
 
@@ -190,7 +192,7 @@ No repositório, em **Settings**:
 
 Nenhum desses valores é segredo: a segurança vem do OIDC e das políticas do IAM. Os segredos de verdade ficam só no `/opt/ubn/.env` da EC2.
 
-3. Para disparar o deploy, vá em **Actions → Deploy API → Run workflow**, ou faça qualquer push que mexa em `api/`.
+3. Para disparar o deploy, vá em **Actions → Deploy API → Run workflow** (testa e publica), ou faça qualquer push que mexa em `api/` (o CI/CD publica depois de todas as verificações).
 4. O último passo do workflow confere `https://SEU_DOMINIO/health`. Teste também no navegador; deve aparecer `{"ok":true,"db":"postgres",...}`.
 5. Entre no app com o `BOOTSTRAP_STAFF_EMAIL`. Pelo app ou pela API você cria outros funcionários e aprova empresas.
 
@@ -199,7 +201,7 @@ Nenhum desses valores é segredo: a segurança vem do OIDC e das políticas do I
 ## Parte 4 — Distribuir o app
 
 - **Android:**
-  1. Rode o CI de novo depois de definir `API_URL` e baixe o `ubn-app-apk`.
+  1. Depois de definir `API_URL`, rode **Actions → CI/CD → Run workflow** e baixe o `ubn-app-apk`.
   2. Instale nos celulares da equipe e das empresas (ative "instalar apps desconhecidos").
   3. Para os participantes, prefira a **Play Store**: é preciso uma conta de desenvolvedor Google e assinar o app com uma keystore própria, seguindo a [doc do Flutter](https://docs.flutter.dev/deployment/android).
 - **iOS:** precisa de um Mac com Xcode e de uma conta Apple Developer. Gere com `flutter build ipa --dart-define=API_URL=...` e distribua pelo TestFlight.
@@ -232,7 +234,7 @@ sudo docker compose restart api           # reinicia a API (ex.: depois de edita
   - A importação pelo arquivo SQLite (`FAIR_MONITOR_DB_PATH`) só funciona com os dois na mesma máquina. Na nuvem, use a opção do BigQuery.
 - **Backups:** o RDS faz backup automático diário. Antes do evento, faça também um snapshot manual.
 - **Atualizar:** basta `git push` na `master`.
-- **Voltar uma versão:** em **Actions → Deploy API**, escolha uma execução antiga e use "Re-run all jobs".
+- **Voltar uma versão:** em **Actions → CI/CD**, abra a execução da versão boa e use "Re-run jobs" no job **Deploy da API** (ou rode **Deploy API → Run workflow** escolhendo o commit).
 
 ## Depois da feira (para não pagar à toa)
 
