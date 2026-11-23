@@ -137,9 +137,10 @@ jobs:
         if: inputs.web
         with:
           name: site-web
-          path: site
+          path: site/web
       - name: Build do site (Caddy + app web)
         if: inputs.web
+        # Contexto "site": o Dockerfile copia só a pasta site/web.
         run: docker build -t ubn-web:candidate -f deploy/web/Dockerfile site
 
       # ── Varredura (trivy-action fixado num commit posterior ao incidente de
@@ -234,7 +235,7 @@ jobs:
             + (if $api != "" then ["sed -i \"/^API_IMAGE=/d\" images.env", ("echo API_IMAGE=" + $api + " >> images.env")] else [] end)
             + (if $web != "" then ["sed -i \"/^WEB_IMAGE=/d\" images.env", ("echo WEB_IMAGE=" + $web + " >> images.env")] else [] end)
             + [
-              "grep -q \"^API_IMAGE=\" images.env || { echo \"Sem imagem da API ainda: rode o primeiro deploy à mão com API e site.\"; exit 1; }",
+              "grep -q \"^API_IMAGE=\" images.env && grep -q \"^WEB_IMAGE=\" images.env || { echo \"Falta a imagem da API ou do site: rode o primeiro deploy à mão com API e site.\"; exit 1; }",
               ("aws ecr get-login-password --region " + $region + " | docker login --username AWS --password-stdin " + $registry),
               "set -a && . ./images.env && set +a",
               "docker compose pull",

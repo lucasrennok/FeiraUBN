@@ -36,13 +36,19 @@ services:
       options: { max-size: "10m", max-file: "5" }
 
   # Site (app Flutter para web) + HTTPS automático (Let's Encrypt) + proxy para
-  # a API. Só ele fica exposto à internet. Sem WEB_IMAGE (antes do primeiro
-  # deploy do site), sobe o Caddy puro: a API funciona e o site fica vazio.
+  # a API. Só ele fica exposto à internet, então roda travado: usuário sem
+  # privilégios (definido na imagem), sistema de arquivos só leitura (grava só
+  # nos volumes de certificado e no /tmp) e sem capabilities do Linux.
+  # WEB_IMAGE é obrigatória: o primeiro deploy publica API e site juntos.
   web:
-    image: ${WEB_IMAGE:-caddy:2-alpine}
+    image: ${WEB_IMAGE:?defina WEB_IMAGE (rode o deploy com o site)}
     restart: unless-stopped
     depends_on: [api]
     ports: ["80:80", "443:443"]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
     mem_limit: ${WEB_MEM_LIMIT:-128m}
