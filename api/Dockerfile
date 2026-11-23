@@ -2,10 +2,16 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
+# Instala as dependências e, no fim, apaga o que só serve para instalar:
+# compiladores, e o npm, o yarn e o corepack da imagem do Node. Eles não rodam
+# na API, mas trazem bibliotecas próprias que o Trivy aponta como vulneráveis
+# (ex.: brace-expansion, picomatch, sigstore). A API roda só com "node".
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
  && npm ci --omit=dev --ignore-scripts && npm rebuild sqlite3 && npm cache clean --force \
  && apt-get purge -y python3 make g++ && apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/* \
- && rm -rf /root/.npm /tmp/*
+ && rm -rf /root/.npm /tmp/* \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY src ./src
 COPY scripts ./scripts
 # Usuário sem privilégios (o "node" da imagem oficial, uid 1000).
