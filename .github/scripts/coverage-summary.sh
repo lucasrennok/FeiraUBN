@@ -24,7 +24,7 @@ pct=$(echo "$total" | cut -d'|' -f2)
 echo "Cobertura de linhas ($title): $pct%"
 echo "$table" | tail -n +2 | sort -t'|' -k2 -n | awk -F'|' '{ printf "  %6s%%  %s\n", $2, $1 }'
 
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
     echo "### Cobertura de testes: $title"
     echo

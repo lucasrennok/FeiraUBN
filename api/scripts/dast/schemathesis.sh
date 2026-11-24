@@ -16,7 +16,7 @@ run() {
   local name="$1" token="$2"
   shift 2
   local auth=()
-  [ -n "$token" ] && auth=(-H "Authorization: Bearer $token")
+  [[ -n "$token" ]] && auth=(-H "Authorization: Bearer $token")
   echo "::group::Schemathesis ($name)"
   st run openapi.yaml --url "$URL" "${auth[@]}" \
     --checks not_a_server_error \

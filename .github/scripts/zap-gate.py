@@ -42,7 +42,7 @@ def main() -> int:
         report = json.load(fh)
 
     alerts = [a for site in report.get("site", []) for a in site.get("alerts", [])]
-    counts = {k: 0 for k in NAMES}
+    counts = dict.fromkeys(NAMES, 0)
     for a in alerts:
         code = str(a.get("riskcode", "0"))
         counts[code if code in NAMES else "0"] += 1

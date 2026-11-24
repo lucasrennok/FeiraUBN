@@ -9,7 +9,7 @@ RULES_COMMIT="a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2" # semgrep-rules, 2026-11
 RULES_DIR="${SEMGREP_RULES_DIR:-${RUNNER_TEMP:-/tmp}/semgrep-rules}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 
-if [ ! -d "$RULES_DIR/.git" ]; then
+if [[ ! -d "$RULES_DIR/.git" ]]; then
   git init -q "$RULES_DIR"
   git -C "$RULES_DIR" remote add origin https://github.com/semgrep/semgrep-rules
 fi

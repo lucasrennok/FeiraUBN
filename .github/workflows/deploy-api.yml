@@ -211,7 +211,10 @@ jobs:
           REGION: ${{ vars.AWS_REGION }}
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
         run: |
-          b64() { base64 -w0 "$1"; }
+          b64() {
+            local file="$1"
+            base64 -w0 "$file"
+          }
           jq -n \
             --arg compose "$(b64 deploy/aws/docker-compose.prod.yml)" \
             --arg caddy "$(b64 deploy/aws/Caddyfile)" \

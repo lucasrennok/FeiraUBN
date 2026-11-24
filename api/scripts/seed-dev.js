@@ -159,7 +159,8 @@ function uniqueNames(n) {
     return sequelize.close();
   }
   const qr = qrService({ models, config });
-  const pw = hashPassword('senha12345');
+  // SEED_PASSWORD: o DAST do CI troca a senha padrão por uma aleatória.
+  const pw = hashPassword(process.env.SEED_PASSWORD || 'senha12345');
 
   const staff = await Account.create({ role: 'staff', email: 'staff@ubn.dev', name: 'Equipe UBN', passwordHash: pw });
 
@@ -334,7 +335,7 @@ function uniqueNames(n) {
 
   // Dois dias de feira: hoje e amanhã (fuso do evento).
   const today = new Date();
-  const tomorrow = new Date(Date.now() + 24 * 3600_000);
+  const tomorrow = new Date(Date.now() + 24 * 3_600_000);
   await EventDay.bulkCreate([
     { day: dayOf(today, config.timeZone), label: 'Dia 1' },
     { day: dayOf(tomorrow, config.timeZone), label: 'Dia 2' },
@@ -388,7 +389,7 @@ function uniqueNames(n) {
       checkins += 1;
       for (const c of companies) {
         if (random() < 0.18) {
-          const t = new Date(at.getTime() + random() * 3 * 3600_000);
+          const t = new Date(at.getTime() + random() * 3 * 3_600_000);
           const [, created] = await Interest.findOrCreate({
             where: { companyId: c.id, participantId: p.id },
             defaults: {

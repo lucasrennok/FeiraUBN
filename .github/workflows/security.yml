@@ -60,7 +60,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: npm ci --ignore-scripts && npm rebuild sqlite3
-      - run: pip install schemathesis==4.33.4
+      # --only-binary: só pacotes já compilados (wheels), sem rodar setup.py.
+      - run: |
+          pip install --only-binary :all: schemathesis==4.33.4
 
       - name: Segredos só desta execução
         working-directory: .
@@ -70,6 +72,11 @@ jobs:
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
           done
+          # Senha das contas do seed, sorteada a cada execução (o seed usa
+          # SEED_PASSWORD e o login do DAST usa DAST_PASSWORD).
+          value=$(openssl rand -base64 18)
+          echo "::add-mask::$value"
+          { echo "SEED_PASSWORD=$value"; echo "DAST_PASSWORD=$value"; } >> "$GITHUB_ENV"
 
       - name: Dados de teste (seed)
         run: node scripts/seed-dev.js
@@ -88,7 +95,7 @@ jobs:
 
       - name: Entrar com as contas de teste
         run: |
-          node scripts/dast/tokens.js http://localhost:3001/api/v1 > "$RUNNER_TEMP/tokens.env"
+          node scripts/dast/tokens.js > "$RUNNER_TEMP/tokens.env"
           while IFS='=' read -r name value; do
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
@@ -101,8 +108,10 @@ jobs:
 
       - name: OWASP ZAP (varredura ativa da API)
         run: |
+          # O ZAP roda como o usuário "zap" (uid 1000) do container: a pasta dos
+          # relatórios passa a ser dele, em vez de liberar escrita para todos.
           mkdir -p reports
-          chmod a+w reports
+          sudo chown 1000:1000 reports
           docker run --rm --network host \
             -v "$PWD:/zap/wrk:rw" \
             -e ZAP_AUTH_HEADER=Authorization \
