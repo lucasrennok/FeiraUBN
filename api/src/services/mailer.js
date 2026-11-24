@@ -52,7 +52,9 @@ function createMailer(mailConfig = {}) {
 
   let transport = null;
   if (mode === 'smtp') {
-    transport = nodemailer.createTransport(smtpTransportOptions(mailConfig));
+    // TLS garantido em smtpTransportOptions: secure (smtps/465) ou requireTLS
+    // (STARTTLS obrigatório na 587); só localhost fica sem. Testado em unit.test.js.
+    transport = nodemailer.createTransport(smtpTransportOptions(mailConfig)); // NOSONAR
   } else if (mode === 'outbox' || mode === 'memory') {
     // Não usa a rede: o e-mail é montado em memória (arquivo .eml ou testes).
     transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' }); // NOSONAR
