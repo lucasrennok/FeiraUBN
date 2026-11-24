@@ -27,7 +27,26 @@ const httpsUrl = z
   .max(500)
   .refine((v) => v === '' || /^https:\/\/[^\s]+$/i.test(v), { message: 'use um link https://' })
   .nullable()
-  .transform((v) => (v ? v : null));
+  .transform((v) => v || null);
+
+function missionData(body, current) {
+  const type = body.type || current?.type;
+  const data = { ...body };
+  if (type === 'specific_stands') {
+    const ids = body.companyIds ?? JSON.parse(current?.companyIds || '[]');
+    if (!ids.length)
+      throw new HttpError(400, 'validation_error', 'Escolha pelo menos um estande', {
+        fields: [{ path: 'companyIds', message: 'obrigatório' }],
+      });
+    data.companyIds = JSON.stringify([...new Set(ids)]);
+    data.target = new Set(ids).size;
+  } else {
+    if (body.companyIds !== undefined || (body.type && body.type !== 'specific_stands')) data.companyIds = null;
+    if (!current && !body.target)
+      throw new HttpError(400, 'validation_error', 'Informe a meta', { fields: [{ path: 'target', message: 'obrigatório' }] });
+  }
+  return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
+}
 
 function createStaffRouter({
   models,
@@ -357,27 +376,9 @@ function createStaffRouter({
   );
 
   // ── Missões (gamificação) ───────────────────────────────────────────────
-  function missionData(body, current) {
-    const type = body.type || (current && current.type);
-    const data = { ...body };
-    if (type === 'specific_stands') {
-      const ids = body.companyIds !== undefined ? body.companyIds : current ? JSON.parse(current.companyIds || '[]') : [];
-      if (!ids.length)
-        throw new HttpError(400, 'validation_error', 'Escolha pelo menos um estande', {
-          fields: [{ path: 'companyIds', message: 'obrigatório' }],
-        });
-      data.companyIds = JSON.stringify([...new Set(ids)]);
-      data.target = new Set(ids).size;
-    } else {
-      if (body.companyIds !== undefined || (body.type && body.type !== 'specific_stands')) data.companyIds = null;
-      if (!current && !body.target)
-        throw new HttpError(400, 'validation_error', 'Informe a meta', { fields: [{ path: 'target', message: 'obrigatório' }] });
-    }
-    return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
-  }
 
   async function checkCompanies(ids) {
-    if (!ids || !ids.length) return;
+    if (!ids?.length) return;
     const n = await Company.count({ where: { id: ids, status: 'approved' } });
     if (n !== new Set(ids).size) throw new HttpError(400, 'validation_error', 'Algum estande escolhido não existe ou não está aprovado');
   }

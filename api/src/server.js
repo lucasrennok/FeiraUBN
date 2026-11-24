@@ -11,7 +11,7 @@ async function main() {
       );
     });
   }
-  setInterval(() => sessions.purgeExpired().catch(() => {}), 3600_000).unref();
+  setInterval(() => sessions.purgeExpired().catch(() => {}), 3_600_000).unref();
 
   app.listen(config.port, () => {
     console.log(`ubn-app-api ouvindo em http://localhost:${config.port}/api/v1  (banco: ${config.databaseUrl.split(':')[0]})`);

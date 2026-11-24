@@ -40,7 +40,7 @@ function qrService({ models, config }) {
       where: { tokenHash: qrLookupHash(secret, payload), revokedAt: null },
       include: [Participant],
     });
-    if (!row || !row.Participant) throw new HttpError(404, 'qr_invalid', 'QR Code inválido ou não pertence ao evento');
+    if (!row?.Participant) throw new HttpError(404, 'qr_invalid', 'QR Code inválido ou não pertence ao evento');
     return row.Participant;
   }
 

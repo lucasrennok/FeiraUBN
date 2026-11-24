@@ -11,7 +11,7 @@ function sessionService({ models, config }) {
 
   async function create(account) {
     const token = randomToken(32);
-    const expiresAt = new Date(Date.now() + config.sessionTtlHours * 3600_000);
+    const expiresAt = new Date(Date.now() + config.sessionTtlHours * 3_600_000);
     await Session.create({ id: sha256(token), accountId: account.id, expiresAt });
     return { token, expiresAt };
   }
@@ -74,7 +74,7 @@ function authMiddleware(sessions, roles, needTerms) {
       if (roles.length && !roles.includes(account.role)) throw new HttpError(403, 'forbidden', 'Sem permissão para esta ação');
       // Empresa só usa as rotas de empresa depois de aprovada. Ela ainda pode
       // logar e chamar GET /me para ver que está aguardando.
-      if (roles.includes('company') && account.role === 'company' && (!account.Company || account.Company.status !== 'approved')) {
+      if (roles.includes('company') && account.role === 'company' && account.Company?.status !== 'approved') {
         throw new HttpError(403, 'company_not_approved', 'A empresa ainda não foi aprovada pela organização');
       }
       // Ordem do primeiro acesso: 1) completar o cadastro, 2) aceitar o termo.

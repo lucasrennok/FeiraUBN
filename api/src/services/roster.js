@@ -38,7 +38,7 @@ function rosterService({ models, config, sequelize, fairMonitor }) {
           if (!name) continue;
           const data = {
             name,
-            email: clean(raw.email, 254) && clean(raw.email, 254).toLowerCase(),
+            email: clean(raw.email, 254)?.toLowerCase() ?? null,
             phone: clean(raw.phone, 40),
             university: clean(raw.university, 200),
             course: clean(raw.course, 200),

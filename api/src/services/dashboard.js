@@ -3,18 +3,18 @@
 const { Op, fn, col } = require('sequelize');
 const { hourOf } = require('./time');
 
+async function countBy(model, field, where = {}) {
+  const rows = await model.findAll({
+    attributes: [field, [fn('COUNT', col('id')), 'n']],
+    where,
+    group: [field],
+    raw: true,
+  });
+  return Object.fromEntries(rows.map((r) => [r[field], Number(r.n)]));
+}
+
 function dashboardService({ models, config, roster }) {
   const { Participant, Company, Account, Checkin, Interest, EventDay } = models;
-
-  async function countBy(model, field, where = {}) {
-    const rows = await model.findAll({
-      attributes: [field, [fn('COUNT', col('id')), 'n']],
-      where,
-      group: [field],
-      raw: true,
-    });
-    return Object.fromEntries(rows.map((r) => [r[field], Number(r.n)]));
-  }
 
   async function summary() {
     const [companiesByStatus, totalParticipants, withAccount, checkinDays, interestDays, eventDays] = await Promise.all([

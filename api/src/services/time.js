@@ -23,7 +23,7 @@ function clientTime(raw, now = new Date()) {
   const t = new Date(raw);
   if (Number.isNaN(t.getTime())) return now;
   const diff = t.getTime() - now.getTime();
-  if (diff > 5 * 60_000 || diff < -7 * 24 * 3600_000) return now;
+  if (diff > 5 * 60_000 || diff < -7 * 24 * 3_600_000) return now;
   return t;
 }
 

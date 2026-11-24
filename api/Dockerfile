@@ -6,9 +6,9 @@ COPY package*.json ./
 # compiladores, e o npm, o yarn e o corepack da imagem do Node. Eles não rodam
 # na API, mas trazem bibliotecas próprias que o Trivy aponta como vulneráveis
 # (ex.: brace-expansion, picomatch, sigstore). A API roda só com "node".
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ \
+RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 \
  && npm ci --omit=dev --ignore-scripts && npm rebuild sqlite3 && npm cache clean --force \
- && apt-get purge -y python3 make g++ && apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/* \
+ && apt-get purge -y g++ make python3 && apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/* \
  && rm -rf /root/.npm /tmp/* \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
            /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg

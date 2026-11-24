@@ -35,7 +35,7 @@ function csvCell(v) {
   const s = v == null ? '' : String(v);
   // Neutraliza fórmulas (=, +, -, @) ao abrir no Excel: CSV injection.
   const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return /[",\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  return /[",\n;]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
 function toCsv(columns, rows) {
@@ -59,7 +59,10 @@ async function toXlsx(columns, rows, sheetName, password) {
     columns.forEach((c, ci) => {
       const v = r[c.key];
       // Tudo como texto ou número: o valor nunca vira fórmula.
-      sheet.cell(ri + 2, ci + 1).value(v == null ? undefined : typeof v === 'number' ? v : String(v));
+      let cell;
+      if (typeof v === 'number') cell = v;
+      else if (v != null) cell = String(v);
+      sheet.cell(ri + 2, ci + 1).value(cell);
     });
   });
   sheet.freezePanes(0, 1);

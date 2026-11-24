@@ -15,7 +15,7 @@ const optText = (max) =>
     .max(max)
     .optional()
     .nullable()
-    .transform((v) => (v ? v : null));
+    .transform((v) => v || null);
 // Para PATCH: campo ausente continua ausente (não apaga o valor salvo);
 // string vazia ou null apagam.
 const patchText = (max) =>
@@ -35,7 +35,7 @@ const linkedinUrl = z
   // Linear (âncoras + classes sem aninhamento); o detector heurístico acusa
   // por causa dos grupos opcionais. Coberto pelo teste de propriedade (ReDoS).
   // eslint-disable-next-line security/detect-unsafe-regex
-  .refine((v) => v === '' || /^https:\/\/([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[A-Za-z0-9_\-%.]+\/?$/i.test(v), {
+  .refine((v) => v === '' || /^https:\/\/([a-z]{2,3}\.)?(www\.)?linkedin\.com\/(in|pub)\/[a-z0-9_\-%.]+\/?$/i.test(v), {
     message: 'use o link do perfil, ex.: https://www.linkedin.com/in/seu-nome',
   })
   .transform((v) => (v === '' ? null : v));
@@ -47,7 +47,7 @@ const website = z
   .refine((v) => v === '' || /^https?:\/\/[^\s]+$/i.test(v), { message: 'URL deve começar com http:// ou https://' })
   .optional()
   .nullable()
-  .transform((v) => (v ? v : null));
+  .transform((v) => v || null);
 
 function cnpjValid(raw) {
   const d = String(raw || '').replace(/\D/g, '');

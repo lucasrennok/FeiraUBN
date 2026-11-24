@@ -30,10 +30,10 @@ function errorHandler(err, req, res, next) {
   if (err instanceof ZodError) {
     return res.status(400).json({ error: 'validation_error', fields: err.issues });
   }
-  if (err && err.type === 'entity.parse.failed') {
+  if (err?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'invalid_json', message: 'JSON inválido' });
   }
-  if (err && err.name === 'SequelizeUniqueConstraintError') {
+  if (err?.name === 'SequelizeUniqueConstraintError') {
     return res.status(409).json({ error: 'conflict', message: 'Registro duplicado' });
   }
 

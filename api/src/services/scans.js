@@ -45,7 +45,7 @@ function scanService({ models, config, qr, fairMonitor }) {
         `${participant.name} está com o cadastro incompleto. Peça para abrir o app, completar os dados e aceitar o termo.`
       );
     }
-    if (!account || account.termsVersion !== TERMS_VERSION) {
+    if (account?.termsVersion !== TERMS_VERSION) {
       throw new HttpError(
         403,
         'terms_not_accepted',

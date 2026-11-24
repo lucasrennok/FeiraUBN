@@ -33,17 +33,19 @@ function slug(s) {
       .replace(/[̀-ͯ]/g, '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
+      .split('-')
+      .filter(Boolean)
+      .join('-')
       .slice(0, 40) || 'participante'
   );
 }
 
+async function png(payload) {
+  return QRCode.toBuffer(payload, { type: 'png', errorCorrectionLevel: 'M', margin: 2, width: 720 });
+}
+
 function qrDeliveryService({ models, qr, mailer }) {
   const { Participant, Account } = models;
-
-  async function png(payload) {
-    return QRCode.toBuffer(payload, { type: 'png', errorCorrectionLevel: 'M', margin: 2, width: 720 });
-  }
 
   async function pdf(payload, participant) {
     const doc = await PDFDocument.create();
@@ -89,7 +91,7 @@ function qrDeliveryService({ models, qr, mailer }) {
   /** Manda o QR atual para o e-mail da conta: imagem no corpo + PNG e PDF anexos. */
   async function email(participantId) {
     const participant = await Participant.findByPk(participantId, { include: [Account] });
-    const to = (participant.Account && participant.Account.email) || participant.email;
+    const to = participant.Account?.email || participant.email;
     if (!to) return { skipped: true };
     const payload = await qr.current(participantId);
     const [image, document] = await Promise.all([png(payload), pdf(payload, participant)]);

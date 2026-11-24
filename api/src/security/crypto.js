@@ -22,6 +22,8 @@ function verifyPassword(password, stored) {
     });
     return crypto.timingSafeEqual(expected, actual);
   } catch (_err) {
+    // Hash corrompido ou em formato desconhecido: trata como senha errada
+    // (sem detalhar o motivo, para não ajudar quem tenta adivinhar).
     return false;
   }
 }
@@ -133,6 +135,7 @@ function decryptPii(secret, token) {
     decipher.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
   } catch (_err) {
+    // Chave trocada ou dado adulterado (a tag do GCM não confere): sem valor.
     return null;
   }
 }

@@ -26,7 +26,13 @@ import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import exec from 'k6/execution';
 
-const BASE = (__ENV.BASE_URL || 'http://localhost:3001').replace(/\/+$/, '');
+function semBarraFinal(url) {
+  let s = url;
+  while (s.endsWith('/')) s = s.slice(0, -1);
+  return s;
+}
+
+const BASE = semBarraFinal(__ENV.BASE_URL || 'http://localhost:3001');
 const API = `${BASE}/api/v1`;
 const SENHA = __ENV.SENHA || 'senha12345';
 const PARTICIPANTES = Number(__ENV.PARTICIPANTES || 200);
@@ -95,42 +101,57 @@ function login(email, tag = 'login') {
   return r.json('token');
 }
 
-// Prepara: contas da equipe e da empresa, lista de participantes do seed e
-// alguns QR Codes para as leituras.
-export function setup() {
-  const health = http.get(`${BASE}/health`);
-  if (health.status !== 200) fail(`API fora do ar em ${BASE} (status ${health.status})`);
-
+// Contas da equipe e da empresa. As do seed vêm sem o termo aceito (o app pede
+// no 1º login), então aceita aqui.
+function prepararContas() {
   const staff = login('staff@ubn.dev', 'preparo');
   const empresa = login('empresa@ubn.dev', 'preparo');
   if (!staff || !empresa) fail('Login da equipe/empresa falhou: rodou o npm run seed:dev?');
-  // As contas de teste do seed vêm sem o termo aceito (o app pede no 1º login).
   const termo = http.get(`${API}/auth/terms`, { tags: { tipo: 'preparo' } }).json('terms.version');
   for (const t of [staff, empresa]) {
     http.post(`${API}/me/terms/accept`, JSON.stringify({ version: termo }), { ...json(t), tags: { tipo: 'preparo' } });
   }
+  return { staff, empresa };
+}
 
-  // A busca da equipe devolve até 30 por vez: junta várias buscas.
+// A busca da equipe devolve até 30 por vez: junta várias buscas.
+function buscarParticipantes(staff) {
   const emails = new Set();
   for (const q of ['an', 'ar', 'el', 'er', 'ia', 'in', 'ri', 'ra', 'li', 'ma', 'na', 'ro', 'os', 'es', 'ta', 'al', 'ca', 'go']) {
     const r = http.get(`${API}/staff/participants?q=${q}`, { ...json(staff), tags: { tipo: 'preparo' } });
-    for (const p of r.json('participants') || []) if (p.email && p.email.endsWith('@example.com')) emails.add(p.email);
+    for (const p of r.json('participants') || []) if (p.email?.endsWith('@example.com')) emails.add(p.email);
   }
   const lista = [...emails];
   if (lista.length < 10) fail(`Poucos participantes do seed encontrados (${lista.length})`);
+  return lista;
+}
 
+// Alguns QR Codes de participantes, para as leituras na portaria e nos estandes.
+function lerQrs(emails) {
   const qrs = [];
-  for (const email of lista.slice(0, 40)) {
+  for (const email of emails.slice(0, 40)) {
     const t = login(email, 'preparo');
     if (!t) continue;
-    const r = http.get(`${API}/me/qr`, { ...json(t), tags: { tipo: 'preparo' } });
-    const qr = r.json('qr');
-    if (qr) qrs.push(typeof qr === 'string' ? qr : qr.text || qr.payload);
+    const qr = http.get(`${API}/me/qr`, { ...json(t), tags: { tipo: 'preparo' } }).json('qr');
+    if (typeof qr === 'string' && qr) qrs.push(qr);
   }
   if (qrs.length === 0) fail('Não consegui ler nenhum QR Code de participante');
-  console.log(`preparo: ${lista.length} participantes, ${qrs.length} QR Codes`);
-  return { staff, empresa, emails: lista, qrs: qrs.filter(Boolean) };
+  return qrs;
 }
+
+export function setup() {
+  const health = http.get(`${BASE}/health`);
+  if (health.status !== 200) fail(`API fora do ar em ${BASE} (status ${health.status})`);
+  const { staff, empresa } = prepararContas();
+  const emails = buscarParticipantes(staff);
+  const qrs = lerQrs(emails);
+  console.log(`preparo: ${emails.length} participantes, ${qrs.length} QR Codes`);
+  return { staff, empresa, emails, qrs };
+}
+
+// Escolhas "variadas" sem sorteio: cada usuário virtual e cada repetição caem
+// num item diferente. (Não é segurança; só espalha a carga.)
+const giro = (n) => (exec.vu.idInTest * 7919 + exec.vu.iterationInScenario) % n;
 
 // Cada usuário virtual é uma pessoa com o app aberto. Faz login uma vez e
 // depois, a cada 5 a 15 s, abre uma tela.
@@ -145,15 +166,15 @@ export function participante(data) {
     }
   }
   const telas = ['/me', '/me/qr', '/event/map', '/me/stands', '/me/missions', '/me/activity'];
-  const tela = telas[Math.floor(Math.random() * telas.length)];
+  const tela = telas[giro(telas.length)];
   const r = http.get(`${API}${tela}`, { ...json(token), tags: { tipo: 'app', name: `GET ${tela}` } });
   check(r, { 'tela 200': (x) => x.status === 200 });
   if (r.status === 401) token = null; // sessão caiu: entra de novo
-  sleep(5 + Math.random() * 10);
+  sleep(5 + giro(11)); // 5 a 15 s
 }
 
 const chave = () => `lt-${exec.vu.idInTest}-${exec.scenario.iterationInTest}-${Date.now()}`;
-const qrAleatorio = (data) => data.qrs[Math.floor(Math.random() * data.qrs.length)];
+const qrAleatorio = (data) => data.qrs[giro(data.qrs.length)];
 
 export function portaria(data) {
   const r = http.post(`${API}/staff/checkins`, JSON.stringify({ qr: qrAleatorio(data), clientKey: chave(), gate: 'teste-carga' }), {

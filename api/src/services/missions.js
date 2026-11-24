@@ -18,6 +18,7 @@ function parseIds(raw) {
     const v = JSON.parse(raw);
     return Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : [];
   } catch (_err) {
+    // Lista gravada inválida: considera vazia em vez de derrubar a tela.
     return [];
   }
 }
@@ -41,6 +42,21 @@ function missionView(m) {
   };
 }
 
+function progressOf(m, f) {
+  const target = targetOf(m);
+  let current;
+  if (m.type === 'stands_visited') current = f.visited.size;
+  else if (m.type === 'checkin_days') current = f.days.size;
+  else current = parseIds(m.companyIds).filter((id) => f.visited.has(id)).length;
+  const completed = target > 0 && current >= target;
+  return {
+    ...missionView(m),
+    current: Math.min(current, target),
+    completed,
+    redeemedAt: f.redeemed.get(m.id) || null,
+  };
+}
+
 function missionService({ models, sequelize }) {
   const { Mission, MissionRedemption, Interest, Checkin, Participant } = models;
 
@@ -61,21 +77,6 @@ function missionService({ models, sequelize }) {
       visited: new Set(interests.map((i) => i.companyId)),
       days: new Set(checkins.map((c) => c.day)),
       redeemed: new Map(redemptions.map((r) => [r.missionId, r.redeemedAt])),
-    };
-  }
-
-  function progressOf(m, f) {
-    const target = targetOf(m);
-    let current;
-    if (m.type === 'stands_visited') current = f.visited.size;
-    else if (m.type === 'checkin_days') current = f.days.size;
-    else current = parseIds(m.companyIds).filter((id) => f.visited.has(id)).length;
-    const completed = target > 0 && current >= target;
-    return {
-      ...missionView(m),
-      current: Math.min(current, target),
-      completed,
-      redeemedAt: f.redeemed.get(m.id) || null,
     };
   }
 

@@ -22,7 +22,10 @@ function list(v) {
 
 function mailConfig(env, isProd) {
   const hasSmtp = Boolean(env.SMTP_URL || env.SMTP_HOST);
-  const mode = env.MAIL_MODE || (hasSmtp ? 'smtp' : isProd ? 'disabled' : 'outbox');
+  // Sem SMTP: em produção não envia; em desenvolvimento grava .eml na pasta.
+  let fallback = isProd ? 'disabled' : 'outbox';
+  if (hasSmtp) fallback = 'smtp';
+  const mode = env.MAIL_MODE || fallback;
   return {
     mode,
     url: env.SMTP_URL || '',

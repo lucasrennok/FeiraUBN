@@ -23,6 +23,19 @@ function pickRandom(items, n) {
   return pool.slice(0, k);
 }
 
+function raffleView(r, winners) {
+  return {
+    id: r.id,
+    title: r.title,
+    prize: r.prize,
+    requested: r.requested,
+    eligibleCount: r.eligibleCount,
+    drawnAt: r.drawnAt,
+    drawnBy: r.drawnBy ? r.drawnBy.name || r.drawnBy.email : null,
+    winners: winners.map((p) => participantForCompany(p)),
+  };
+}
+
 function raffleService({ models, sequelize }) {
   const { Raffle, RaffleWinner, Interest, Participant, Account } = models;
 
@@ -42,19 +55,6 @@ function raffleService({ models, sequelize }) {
       Interest.count({ where: { companyId } }),
     ]);
     return { interested, awarded, eligible: eligible.length };
-  }
-
-  function raffleView(r, winners) {
-    return {
-      id: r.id,
-      title: r.title,
-      prize: r.prize,
-      requested: r.requested,
-      eligibleCount: r.eligibleCount,
-      drawnAt: r.drawnAt,
-      drawnBy: r.drawnBy ? r.drawnBy.name || r.drawnBy.email : null,
-      winners: winners.map((p) => participantForCompany(p)),
-    };
   }
 
   async function draw({ company, title, prize, count, by }) {
