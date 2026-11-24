@@ -173,3 +173,37 @@ test('CSV: células com fórmula, aspas, vírgula, ponto e vírgula e quebra de 
   assert.ok(csv.startsWith('\uFEFFNome\n'));
   assert.ok(csv.endsWith('Ana\n'));
 });
+
+// ── SMTP: TLS obrigatório fora da máquina local ─────────────────────────────
+const { smtpTransportOptions } = require('../src/services/mailer');
+
+test('SMTP exige STARTTLS na 587 e TLS direto com smtps://', () => {
+  // Credencial aleatória (com / e @, que precisam de escape na URL).
+  const user = `u${require('node:crypto').randomBytes(4).toString('hex')}`;
+  const pass = `${require('node:crypto').randomBytes(6).toString('hex')}/@`;
+  const ses = smtpTransportOptions({
+    url: `smtp://${user}:${encodeURIComponent(pass)}@email-smtp.sa-east-1.amazonaws.com:587`,
+  });
+  assert.equal(ses.host, 'email-smtp.sa-east-1.amazonaws.com');
+  assert.equal(ses.port, 587);
+  assert.equal(ses.secure, false);
+  assert.equal(ses.requireTLS, true);
+  assert.deepEqual(ses.auth, { user, pass });
+
+  const tls = smtpTransportOptions({ url: 'smtps://mail.example.com' });
+  assert.equal(tls.port, 465);
+  assert.equal(tls.secure, true);
+  assert.equal(tls.requireTLS, false); // já é TLS desde o início
+
+  const campos = smtpTransportOptions({ host: 'mail.example.com', user: '', pass: '' });
+  assert.equal(campos.port, 587);
+  assert.equal(campos.requireTLS, true);
+  assert.equal(campos.auth, undefined);
+});
+
+test('SMTP sem TLS só para servidor de testes na própria máquina', () => {
+  for (const url of ['smtp://localhost:1025', 'smtp://127.0.0.1:1025', 'smtp://[::1]:1025']) {
+    assert.equal(smtpTransportOptions({ url }).requireTLS, false, url);
+  }
+  assert.equal(smtpTransportOptions({ url: 'smtp://mailpit.example.com:1025' }).requireTLS, true);
+});

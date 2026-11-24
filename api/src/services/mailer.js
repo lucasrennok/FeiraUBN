@@ -14,6 +14,36 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const nodemailer = require('nodemailer');
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/**
+ * Opções do SMTP a partir de SMTP_URL (smtp:// ou smtps://) ou dos campos
+ * soltos. Na porta 587 exige o STARTTLS: sem isso, se alguém no meio do caminho
+ * bloqueasse o TLS, a senha do SMTP e o e-mail iriam em texto puro. Só um
+ * servidor de testes na própria máquina pode ficar sem TLS.
+ */
+function smtpTransportOptions(c) {
+  let o = { host: c.host, port: c.port || 587, secure: c.secure === true, user: c.user, pass: c.pass };
+  if (c.url) {
+    const u = new URL(c.url);
+    const secure = u.protocol === 'smtps:';
+    o = {
+      host: u.hostname,
+      port: Number(u.port) || (secure ? 465 : 587),
+      secure,
+      user: decodeURIComponent(u.username),
+      pass: decodeURIComponent(u.password),
+    };
+  }
+  return {
+    host: o.host,
+    port: o.port,
+    secure: o.secure,
+    requireTLS: !o.secure && !LOCAL_HOSTS.has(o.host),
+    auth: o.user ? { user: o.user, pass: o.pass } : undefined,
+  };
+}
+
 function createMailer(mailConfig = {}) {
   const mode = mailConfig.mode || 'disabled';
   const from = mailConfig.from || 'Feira UBN <nao-responda@feiraubn.local>';
@@ -22,16 +52,10 @@ function createMailer(mailConfig = {}) {
 
   let transport = null;
   if (mode === 'smtp') {
-    transport = mailConfig.url
-      ? nodemailer.createTransport(mailConfig.url)
-      : nodemailer.createTransport({
-          host: mailConfig.host,
-          port: mailConfig.port || 587,
-          secure: mailConfig.secure === true,
-          auth: mailConfig.user ? { user: mailConfig.user, pass: mailConfig.pass } : undefined,
-        });
+    transport = nodemailer.createTransport(smtpTransportOptions(mailConfig));
   } else if (mode === 'outbox' || mode === 'memory') {
-    transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+    // Não usa a rede: o e-mail é montado em memória (arquivo .eml ou testes).
+    transport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' }); // NOSONAR
   }
 
   async function send(message) {
@@ -65,10 +89,10 @@ function createMailer(mailConfig = {}) {
 
   /** Espera os envios em segundo plano terminarem (testes e desligamento). */
   async function idle() {
-    while (pending.size) await Promise.all([...pending]);
+    while (pending.size) await Promise.all(pending);
   }
 
   return { mode, enabled: Boolean(transport), send, background, idle, sent };
 }
 
-module.exports = { createMailer };
+module.exports = { createMailer, smtpTransportOptions };
