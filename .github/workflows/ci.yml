@@ -72,6 +72,11 @@ jobs:
           if [ "$EVENT" = "pull_request" ]; then FROM="$BASE"
           elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then FROM="$BEFORE"
           else echo "Execução manual ou branch nova: roda tudo."; all; exit 0; fi
+          # Após um force-push (histórico reescrito), o commit anterior não existe
+          # mais no repositório: sem base para comparar, roda tudo.
+          if ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+            echo "Commit anterior ($FROM) não existe mais (histórico reescrito): roda tudo."; all; exit 0
+          fi
           files=$(git diff --name-only "$FROM" "$GITHUB_SHA")
           echo "$files"
           has() {
@@ -121,6 +126,13 @@ jobs:
           elif [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$'; then FROM="$BEFORE"
           else echo "Nada para conferir neste evento."; exit 0; fi
           # O commitlint instalado pelo npm ci (versão do package-lock), sem npx.
+          # Após um force-push (histórico reescrito), o commit anterior não existe
+          # mais: confere só o último commit.
+          if ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+            echo "Commit anterior ($FROM) não existe mais (histórico reescrito): conferindo só o último commit."
+            npm run --silent commitlint -- --last --verbose
+            exit 0
+          fi
           npm run --silent commitlint -- --from "$FROM" --to "$HEAD" --verbose
 
   # ── API: testes em SQLite (com cobertura mínima) e PostgreSQL ────────────
