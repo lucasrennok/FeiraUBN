@@ -6,7 +6,11 @@ COPY package*.json ./
 # compiladores, e o npm, o yarn e o corepack da imagem do Node. Eles não rodam
 # na API, mas trazem bibliotecas próprias que o Trivy aponta como vulneráveis
 # (ex.: brace-expansion, picomatch, sigstore). A API roda só com "node".
-RUN apt-get update && apt-get install -y --no-install-recommends g++ make python3 \
+# O "apt-get upgrade" aplica as correções de segurança do Debian (bookworm-security)
+# que ainda não chegaram à imagem base do Node; sem ele o Trivy acusa CVEs
+# já corrigidas (ex.: libpam, zlib, libzstd).
+RUN apt-get update && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends g++ make python3 \
  && npm ci --omit=dev --ignore-scripts && npm rebuild sqlite3 && npm cache clean --force \
  && apt-get purge -y g++ make python3 && apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/* \
  && rm -rf /root/.npm /tmp/* \
