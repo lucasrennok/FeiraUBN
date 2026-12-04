@@ -8,7 +8,9 @@ COPY package*.json ./
 # (ex.: brace-expansion, picomatch, sigstore). A API roda só com "node".
 # O "apt-get upgrade" aplica as correções de segurança do Debian (bookworm-security)
 # que ainda não chegaram à imagem base do Node; sem ele o Trivy acusa CVEs
-# já corrigidas (ex.: libpam, zlib, libzstd).
+# já corrigidas (ex.: libpam, zlib, libzstd). A regra do Semgrep abaixo recomenda
+# esperar a imagem base atualizar; aqui a correção não pode esperar.
+# nosemgrep: dockerfile.best-practice.avoid-apt-get-upgrade
 RUN apt-get update && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends g++ make python3 \
  && npm ci --omit=dev --ignore-scripts && npm rebuild sqlite3 && npm cache clean --force \
