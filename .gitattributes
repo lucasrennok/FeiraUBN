@@ -1,0 +1,10 @@
+# Barra de linguagens do GitHub (Linguist): conta só o código da aplicação
+# (mobile/lib em Dart e api/src em JavaScript). Testes, scripts, testes de carga e
+# arquivos de configuração continuam no repositório, só não entram na estatística.
+api/test/** linguist-vendored
+mobile/test/** linguist-vendored
+api/scripts/** linguist-vendored
+loadtest/** linguist-vendored
+*.config.js linguist-vendored
+*.config.mjs linguist-vendored
+.lintstagedrc.mjs linguist-vendored
